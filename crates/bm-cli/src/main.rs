@@ -137,7 +137,7 @@ fn run(args: &Args) -> Result<ExitCode> {
             update_markers(&service, args.maps.as_deref());
         }
         if args.generate_webapp {
-            bm_web::install_webapp(&service.config.webapp.webroot, true)?;
+            render::install_webapp_and_report(&service, true)?;
             service.write_webapp_settings()?;
         } else if args.generate_websettings {
             service.write_webapp_settings()?;

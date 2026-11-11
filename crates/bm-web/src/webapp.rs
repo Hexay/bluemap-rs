@@ -3,7 +3,8 @@
 
 use std::borrow::Cow;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use bm_map::settings::{WebappConfig, WebappSettings};
 use bytes::Bytes;
@@ -44,13 +45,63 @@ pub fn webapp_files() -> impl Iterator<Item = Cow<'static, str>> {
     Webapp::iter()
 }
 
-/// `filesNeedUpdate` + `updateFiles`: when `force` or `index.html` is missing, writes every bundled file into
-/// `webroot`, replacing same-named files. Everything else (root `settings.json`, custom scripts/styles, `maps/`)
-/// is left alone. Returns whether files were written.
-pub fn install_webapp(webroot: &Path, force: bool) -> Result<bool, WebError> {
-    if !force && webroot.join("index.html").is_file() {
-        return Ok(false);
+/// What [`install_webapp`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebappInstall {
+    Kept,
+    Installed,
+    /// The old `index.html` did not load the bundled webapp; it was moved to `backup` first.
+    Replaced {
+        backup: PathBuf,
+    },
+}
+
+/// The bundled `index.html`'s entry script, e.g. `assets/index-CiYMyZas.js` (Vite puts a content hash in the name).
+static BUNDLED_ENTRY: LazyLock<String> = LazyLock::new(|| {
+    let html = Webapp::get("index.html").expect("bundled index.html");
+    let html = String::from_utf8_lossy(&html.data);
+    let src = html.split("src=\"").nth(1).and_then(|s| s.split('"').next()).expect("index.html has a script src");
+    src.trim_start_matches("./").to_owned()
+});
+
+/// `filesNeedUpdate` + `updateFiles`: when `force`, `index.html` is missing, or it does not load the bundled
+/// entry script, writes every bundled file into `webroot`, replacing same-named files. Everything else (root
+/// `settings.json`, custom scripts/styles, `maps/`) is left alone.
+///
+/// Beyond upstream (docs/15): a stale `index.html` (an older BlueMap's, which upstream keeps until the user deletes
+/// it) is moved to `index.html.bak[.N]` and replaced; one that still loads the bundled script keeps user edits.
+pub fn install_webapp(webroot: &Path, force: bool) -> Result<WebappInstall, WebError> {
+    let index = webroot.join("index.html");
+    let stale = match std::fs::read(&index) {
+        Ok(html) => !String::from_utf8_lossy(&html).contains(BUNDLED_ENTRY.as_str()),
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        Err(e) => return Err(WebError::Io { op: "read", path: index, source: e }),
+    };
+    let present = index.is_file();
+    if present && !stale && !force {
+        return Ok(WebappInstall::Kept);
     }
+    let backup = if stale { Some(back_up(&index)?) } else { None };
+    write_bundled(webroot)?;
+    Ok(match backup {
+        Some(backup) => WebappInstall::Replaced { backup },
+        None => WebappInstall::Installed,
+    })
+}
+
+/// Moves `file` to the first free `<file>.bak`, `<file>.bak.2`, ….
+fn back_up(file: &Path) -> Result<PathBuf, WebError> {
+    let name = |n: u32| {
+        let mut s = file.as_os_str().to_owned();
+        s.push(if n == 1 { ".bak".to_owned() } else { format!(".bak.{n}") });
+        PathBuf::from(s)
+    };
+    let backup = (1..).map(name).find(|p| !p.exists()).expect("unbounded");
+    std::fs::rename(file, &backup).map_err(|source| WebError::Io { op: "back up", path: file.to_owned(), source })?;
+    Ok(backup)
+}
+
+fn write_bundled(webroot: &Path) -> Result<(), WebError> {
     for rel in Webapp::iter() {
         let file = Webapp::get(&rel).expect("listed embedded file");
         let path = join(webroot, &rel);
@@ -63,7 +114,7 @@ pub fn install_webapp(webroot: &Path, force: bool) -> Result<bool, WebError> {
         std::fs::write(&part, &file.data).map_err(|e| io("write", e))?;
         std::fs::rename(&part, &path).map_err(|e| io("replace", e))?;
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Rewrites the webroot `settings.json` from `config` and the maps (id, sorting), or with

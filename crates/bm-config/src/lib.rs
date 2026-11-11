@@ -12,6 +12,7 @@ pub mod generate;
 pub mod hocon;
 mod key;
 mod load;
+mod moved_keys;
 pub mod template;
 mod value;
 

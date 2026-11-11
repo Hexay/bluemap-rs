@@ -138,3 +138,18 @@ an uninterrupted render: IDENTICAL (16,467,480 hires faces, all lowres LODs pixe
 **Tests**: `bm-engine` task (`done_regions_are_skipped_and_limit_containment`) and queue
 (`finished_regions_survive_pause_and_stop`), `bm-cli` `tasks_dat` (`partly_done_tasks_resume_past_their_done_regions`)
 and `resume` (resume once, `--restart`, carried entries, plain `-r` untouched).
+
+## 5. Upgrading from an older BlueMap without the manual steps
+
+Upstream's release notes ask for two hand edits that fail silently when skipped. We do them:
+
+- **Stale webapp** (`crates/bm-web/src/webapp.rs`, `install_webapp`): upstream only writes the webapp when
+  `index.html` is missing, so release after release says "delete `<webroot>/index.html`". Ours also replaces an
+  `index.html` that doesn't reference the bundled entry script (`assets/index-<hash>.js`), after moving it to
+  `index.html.bak[.N]`, and warns. An edited current `index.html` still references the script and is kept. The
+  `settings.json` version can't tell this: it names the BlueMap that last ran, not the webapp on disk, and
+  `update-settings-file: false` freezes it. It matters more for us: the client script we add hooks into the bundled
+  webapp.
+- **Moved update keys** (`crates/bm-config/src/moved_keys.rs`): 5.21 moved `update-cooldown` and
+  `full-update-interval` from `plugin.conf` to `core.conf`. A `plugin.conf` value is used while `core.conf` lacks the
+  key, and each leftover key is warned about (`BlueMapConfig::warnings`).

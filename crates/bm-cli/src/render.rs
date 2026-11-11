@@ -19,10 +19,23 @@ use crate::watch::Watchers;
 /// BlueMap's CLI reports progress every 10 s.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 
+/// [`bm_web::install_webapp`], warning when an older BlueMap's `index.html` was backed up and replaced.
+pub fn install_webapp_and_report(service: &Service, force: bool) -> Result<(), bm_web::WebError> {
+    let webroot = &service.config.webapp.webroot;
+    if let bm_web::WebappInstall::Replaced { backup } = bm_web::install_webapp(webroot, force)? {
+        log::warn(&format!(
+            "{} did not load this version's webapp (left over from an older BlueMap): updated the webapp, the old file is now {}",
+            webroot.join("index.html").display(),
+            backup.display()
+        ));
+    }
+    Ok(())
+}
+
 /// `createOrUpdateWebApp`, resources, then every selected map; maps that failed to load are returned by id.
 pub fn load_maps(service: &Service, maps: Option<&str>, force_webapp: bool) -> Result<(Vec<MapContext>, Vec<String>)> {
     if service.config.webapp.enabled {
-        bm_web::install_webapp(&service.config.webapp.webroot, force_webapp)?;
+        install_webapp_and_report(service, force_webapp)?;
         service.write_webapp_settings()?;
     }
     service.resources()?;

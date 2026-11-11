@@ -86,6 +86,7 @@ impl Session {
         bm_engine::find_java_addons(&packs).iter().for_each(|a| log::warn(&a.warning()));
         let mut config = BlueMapConfig::load(&config_options(hello, worlds))
             .map_err(|e| not_ready("config-error", format!("{e}")))?;
+        config.warnings.iter().for_each(|w| log::warn(w));
         if let Some(file) = &config.core.log.file
             && let Err(e) = log::add_formatted_file(file, config.core.log.append)
         {
@@ -168,7 +169,7 @@ impl Session {
         if !self.service.config.webapp.enabled {
             return;
         }
-        let installed = bm_web::install_webapp(&self.service.config.webapp.webroot, false).map_err(|e| e.to_string());
+        let installed = crate::render::install_webapp_and_report(&self.service, false).map_err(|e| e.to_string());
         let written =
             installed.and_then(|_| self.service.write_webapp_settings_with(scripts, styles).map_err(|e| e.to_string()));
         if let Err(e) = written {

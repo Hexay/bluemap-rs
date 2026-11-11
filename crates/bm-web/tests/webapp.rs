@@ -1,7 +1,7 @@
 //! Webroot setup: bundled files written like `WebFilesManager.updateFiles`, user files kept.
 
 use bm_map::settings::WebappConfig;
-use bm_web::{WEBAPP_VERSION, install_webapp, webapp_files, write_settings};
+use bm_web::{WEBAPP_VERSION, WebappInstall, install_webapp, webapp_files, write_settings};
 
 #[test]
 fn install_writes_bundled_files_and_keeps_user_files() {
@@ -11,7 +11,7 @@ fn install_writes_bundled_files_and_keeps_user_files() {
     std::fs::write(web.join("custom/script.js"), b"user").unwrap();
     std::fs::write(web.join("settings.json"), b"{\"scripts\":[\"custom/script.js\"]}").unwrap();
 
-    assert!(install_webapp(&web, false).unwrap());
+    assert_eq!(install_webapp(&web, false).unwrap(), WebappInstall::Installed);
     let files: Vec<String> = webapp_files().map(|f| f.into_owned()).collect();
     for must in ["index.html", "sql.php", "lang/en.conf", "lang/settings.conf", "assets/index-CiYMyZas.js"] {
         assert!(files.iter().any(|f| f == must), "{must} bundled");
@@ -21,12 +21,29 @@ fn install_writes_bundled_files_and_keeps_user_files() {
     assert_eq!(std::fs::read(web.join("custom/script.js")).unwrap(), b"user");
     assert_eq!(std::fs::read(web.join("settings.json")).unwrap(), b"{\"scripts\":[\"custom/script.js\"]}");
 
-    std::fs::write(web.join("index.html"), b"edited").unwrap();
-    assert!(!install_webapp(&web, false).unwrap(), "index.html present: nothing to do");
-    assert_eq!(std::fs::read(web.join("index.html")).unwrap(), b"edited");
-    assert!(install_webapp(&web, true).unwrap(), "forced (-g) overwrites bundled files");
-    assert_ne!(std::fs::read(web.join("index.html")).unwrap(), b"edited");
+    let edited = b"<!-- edited --><script src=\"./assets/index-CiYMyZas.js\"></script>";
+    std::fs::write(web.join("index.html"), edited).unwrap();
+    assert_eq!(install_webapp(&web, false).unwrap(), WebappInstall::Kept, "loads the bundled webapp: kept");
+    assert_eq!(std::fs::read(web.join("index.html")).unwrap(), edited);
+    assert_eq!(install_webapp(&web, true).unwrap(), WebappInstall::Installed, "forced (-g) overwrites bundled files");
+    assert_ne!(std::fs::read(web.join("index.html")).unwrap(), edited);
+    assert!(!web.join("index.html.bak").exists());
     assert_eq!(std::fs::read(web.join("custom/script.js")).unwrap(), b"user");
+}
+
+#[test]
+fn stale_index_is_backed_up_and_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let web = dir.path();
+    let old = b"<script type=\"module\" src=\"./assets/index-OLD513ab.js\"></script>";
+    for (round, backup) in [(1, "index.html.bak"), (2, "index.html.bak.2")] {
+        std::fs::write(web.join("index.html"), old).unwrap();
+        let want = WebappInstall::Replaced { backup: web.join(backup) };
+        assert_eq!(install_webapp(web, false).unwrap(), want, "round {round}");
+        assert_eq!(std::fs::read(web.join(backup)).unwrap(), old);
+        assert!(std::fs::read_to_string(web.join("index.html")).unwrap().contains("assets/index-CiYMyZas.js"));
+    }
+    assert_eq!(install_webapp(web, false).unwrap(), WebappInstall::Kept);
 }
 
 #[test]

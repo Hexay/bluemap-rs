@@ -90,6 +90,27 @@ fn fresh_server_install() {
 }
 
 #[test]
+fn pre_5_21_plugin_conf_update_keys_are_used_until_core_conf_sets_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("plugins/BlueMap");
+    let load = || BlueMapConfig::load(&options(dir.path(), ConfigOptions::server(&root, Vec::new(), true))).unwrap();
+    let fresh = load();
+    assert!(fresh.warnings.is_empty(), "{:?}", fresh.warnings);
+    std::fs::write(root.join("core.conf"), "data: \"bluemap\"\n").unwrap();
+    std::fs::write(root.join("plugin.conf"), "update-cooldown: 15\nfull-update-interval: 360\n").unwrap();
+
+    let cfg = load();
+    assert_eq!((cfg.core.update_cooldown, cfg.core.full_update_interval), (15, 360));
+    assert_eq!(cfg.warnings.len(), 2);
+    assert!(cfg.warnings[0].contains("'update-cooldown' belongs in core.conf"), "{}", cfg.warnings[0]);
+
+    std::fs::write(root.join("core.conf"), "data: \"bluemap\"\nupdate-cooldown: 30\n").unwrap();
+    let cfg = load();
+    assert_eq!((cfg.core.update_cooldown, cfg.core.full_update_interval), (30, 360), "core.conf wins");
+    assert!(cfg.warnings[0].contains("ignored"), "{}", cfg.warnings[0]);
+}
+
+#[test]
 fn json_configs_and_precedence() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("config");

@@ -48,7 +48,7 @@ pub use live::LiveMap;
 pub use map_handler::MapRoute;
 pub use registry::MapRegistry;
 pub use server::WebServer;
-pub use webapp::{WEBAPP_VERSION, install_webapp, webapp_files, write_settings};
+pub use webapp::{WEBAPP_VERSION, WebappInstall, install_webapp, webapp_files, write_settings};
 
 #[cfg(test)]
 mod tests;

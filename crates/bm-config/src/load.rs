@@ -13,6 +13,7 @@ use crate::de::{DeError, from_value};
 use crate::error::ConfigError;
 use crate::generate::{self, ServerWorld};
 use crate::hocon;
+use crate::moved_keys::apply_moved_plugin_keys;
 use crate::value::Value;
 
 /// Where and how to load (and, on first start, generate) the config folder.
@@ -88,6 +89,8 @@ pub struct BlueMapConfig {
     pub maps: BTreeMap<String, MapConfig>,
     /// By storage id (file name without extension).
     pub storages: BTreeMap<String, StorageConfig>,
+    /// For the log: settings found where an older BlueMap kept them.
+    pub warnings: Vec<String>,
 }
 
 const SUFFIXES: [&str; 2] = [".conf", ".json"];
@@ -163,7 +166,8 @@ impl BlueMapConfig {
     /// Loads the folder in BlueMap's order, generating whatever is missing (later templates use earlier values).
     pub fn load(opts: &ConfigOptions) -> Result<Self, ConfigError> {
         let (root, cwd) = (&opts.config_root, &opts.working_dir);
-        let core: CoreConfig = load_or_generate(&resolve_config_file(root, "core"), || {
+        let core_file = resolve_config_file(root, "core");
+        let mut core: CoreConfig = load_or_generate(&core_file, || {
             let data = &opts.default_data_folder;
             generate::core_conf(
                 data,
@@ -180,9 +184,13 @@ impl BlueMapConfig {
         let webserver: WebserverConfig = load_or_generate(&resolve_config_file(root, "webserver"), || {
             generate::webserver_conf(&webapp.webroot, &core.data, cwd)
         })?;
-        let plugin = match opts.use_plugin_config {
-            true => load_or_generate(&resolve_config_file(root, "plugin"), generate::plugin_conf)?,
-            false => PluginConfig::default(),
+        let (plugin, warnings) = match opts.use_plugin_config {
+            true => {
+                let plugin_file = resolve_config_file(root, "plugin");
+                let plugin = load_or_generate(&plugin_file, generate::plugin_conf)?;
+                (plugin, apply_moved_plugin_keys(&mut core, &core_file, &plugin_file)?)
+            }
+            false => (PluginConfig::default(), Vec::new()),
         };
 
         let storage_dir = root.join("storages");
@@ -216,6 +224,6 @@ impl BlueMapConfig {
             maps.insert(id, load_map_config(&path)?);
         }
 
-        Ok(Self { core, webserver, webapp, plugin, maps, storages })
+        Ok(Self { core, webserver, webapp, plugin, maps, storages, warnings })
     }
 }
