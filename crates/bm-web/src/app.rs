@@ -20,6 +20,7 @@ use bm_config::{IpCidr, ServerUnpack};
 
 use crate::WebError;
 use crate::access_log::{AccessLog, FileSink, LogSink, RequestInfo, StdoutSink};
+use crate::client_script::Scripts;
 use crate::map_data::ServerUnpackPolicy;
 use crate::map_handler::{self, MapRoute, Serving};
 use crate::paths::{decode_path, java_query_string};
@@ -210,9 +211,9 @@ impl WebApp {
                     .await;
             }
         }
-        // the webapp only gets the client script while a map has something for it to unpack
-        let client_unpack = self.serving.client_unpack && maps.iter().any(|(_, map)| map.storage.packs_hires());
-        self.statics.handle(&req.method, route_path, query, &req.headers, client_unpack).await
+        let packs = maps.iter().any(|(_, map)| map.storage.packs_hires());
+        let scripts = Scripts::for_site(self.serving.client_unpack, packs);
+        self.statics.handle(&req.method, route_path, query, &req.headers, scripts).await
     }
 }
 

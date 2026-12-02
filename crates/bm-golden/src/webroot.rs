@@ -66,6 +66,12 @@ impl WebrootMap {
         read_decompressed(&self.dir.join(tile_file(lod, t)))
     }
 
+    /// Replace a tile's contents, keeping the compression it is stored with.
+    pub fn write_tile(&self, lod: u32, t: Tile, bytes: &[u8]) -> Result<()> {
+        let (path, compression) = find_compressed(&self.dir.join(tile_file(lod, t)))?;
+        fs::write(&path, compression.compress(bytes)?).with_context(|| path.display().to_string())
+    }
+
     pub fn textures_json(&self) -> Result<Vec<u8>> {
         read_decompressed(&self.dir.join("textures.json"))
     }
@@ -83,13 +89,18 @@ fn read(p: &Path) -> Result<Vec<u8>> {
 
 /// `path` or `path<suffix>` for whichever compression the storage used.
 pub(crate) fn read_decompressed(path: &Path) -> Result<Vec<u8>> {
+    let (found, c) = find_compressed(path)?;
+    c.decompress(&read(&found)?, LIMIT).with_context(|| path.display().to_string())
+}
+
+/// The file `path<suffix>` that exists, and the compression its suffix names.
+fn find_compressed(path: &Path) -> Result<(PathBuf, Compression)> {
     for c in Compression::ALL {
         let mut name = path.as_os_str().to_owned();
         name.push(c.file_suffix());
-        match fs::read(&name) {
-            Ok(bytes) => return c.decompress(&bytes, LIMIT).with_context(|| path.display().to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).context(path.display().to_string()),
+        let name = PathBuf::from(name);
+        if name.is_file() {
+            return Ok((name, c));
         }
     }
     bail!("{} not found with any compression suffix", path.display())

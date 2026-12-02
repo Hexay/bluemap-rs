@@ -64,7 +64,8 @@ fn static_files_disk_wins_over_embedded() {
     assert_eq!(index.header("content-length").map(|l| l.parse::<usize>().unwrap()), Some(index.body.len()));
     assert!(index.header("etag").is_some() && index.header("last-modified").is_some());
     assert_eq!(index.header("server"), Some(format!("BlueMap/{}", bm_web::WEBAPP_VERSION).as_str()));
-    assert_eq!(index.header("cache-control"), Some(CACHE));
+    assert_eq!(index.header("cache-control"), Some("no-cache"), "it loads the client scripts by hash");
+    assert_eq!(get(a, "/lang/en.conf", &[]).header("cache-control"), Some(CACHE));
 
     assert_eq!(get(a, "/assets/logo.png", &[]).body, b"custom logo");
     assert_eq!(get(a, "/lang/en.conf", &[]).header("content-type"), Some("text/plain"));

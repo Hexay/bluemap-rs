@@ -8,6 +8,7 @@ mod parse;
 mod reader;
 pub mod roundtrip;
 pub mod settings;
+pub mod shift;
 #[cfg(test)]
 mod test_prbm;
 pub mod textures;

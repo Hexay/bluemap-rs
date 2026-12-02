@@ -2,7 +2,7 @@
 //! come from [`StaticCache`]; compressible files go out gzipped to clients that accept it (Java never compresses).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use http::header::{
@@ -12,7 +12,7 @@ use http::header::{
 use http::{HeaderMap, HeaderValue, Method, Response, StatusCode};
 use tokio_util::io::ReaderStream;
 
-use crate::client_unpack::{SCRIPT, is_script_path, with_script};
+use crate::client_script::Scripts;
 use crate::content_type;
 use crate::encoding::Accepted;
 use crate::http_date::parse_http_date;
@@ -27,11 +27,11 @@ pub(crate) struct StaticFiles {
     /// Normalized like Java's `webRoot.normalize()`: the ETag hashes this path's string form.
     root: PathBuf,
     cache: StaticCache,
-    /// The `index.html` last served with the client script: the file it was made from, and the result.
-    scripted_index: Mutex<Option<(Arc<FileEntry>, Arc<FileEntry>)>>,
+    scripted_index: Mutex<Option<ScriptedIndex>>,
 }
 
-static CLIENT_SCRIPT: LazyLock<Arc<FileEntry>> = LazyLock::new(|| FileEntry::generated(SCRIPT.body.clone()));
+/// The `index.html` last served with client scripts: the file it was made from, which scripts, and the result.
+type ScriptedIndex = (Arc<FileEntry>, Scripts, Arc<FileEntry>);
 
 impl StaticFiles {
     pub fn new(root: &Path, embedded: bool) -> Self {
@@ -39,28 +39,29 @@ impl StaticFiles {
         Self { cache: StaticCache::new(&root, embedded), root, scripted_index: Mutex::default() }
     }
 
-    /// `index` with the client script ([`crate::client_unpack`]), or as it is if the script can't be added.
-    fn with_client_script(&self, index: Arc<FileEntry>) -> Arc<FileEntry> {
+    /// `index` loading `scripts`, or as it is if they can't be added.
+    fn with_client_scripts(&self, index: Arc<FileEntry>, scripts: Scripts) -> Arc<FileEntry> {
         let mut last = self.scripted_index.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, made)) = last.as_ref().filter(|(source, _)| Arc::ptr_eq(source, &index)) {
+        if let Some((_, _, made)) = last.as_ref().filter(|(source, s, _)| Arc::ptr_eq(source, &index) && *s == scripts)
+        {
             return made.clone();
         }
         let Content::Memory(html) = &index.content else { return index };
-        let Some(html) = with_script(html) else { return index };
+        let Some(html) = scripts.add_to(html) else { return index };
         let made = index.rewritten(html.into());
-        *last = Some((index, made.clone()));
+        *last = Some((index, scripts, made.clone()));
         made
     }
 
     /// `route_path` is the router's path (leading `/` stripped, `/` for the root); `query` is Java's re-encoded one.
-    /// `client_unpack`: serve the client script and load it from `index.html`.
+    /// `scripts`: the client scripts to serve and load from `index.html`.
     pub async fn handle(
         &self,
         method: &Method,
         route_path: &str,
         query: &str,
         headers: &HeaderMap,
-        client_unpack: bool,
+        scripts: Scripts,
     ) -> Response<Body> {
         if !method.as_str().eq_ignore_ascii_case("GET") {
             return empty(StatusCode::BAD_REQUEST);
@@ -73,8 +74,9 @@ impl StaticFiles {
             Resolved::Invalid => return empty(StatusCode::NOT_FOUND),
         };
         let mut node = self.cache.lookup(&rel).await;
-        if client_unpack && node.file.is_none() && is_script_path(&rel) {
-            node.file = Some(CLIENT_SCRIPT.clone());
+        let script = scripts.serving(&rel).filter(|_| node.file.is_none());
+        if let Some(script) = script {
+            node.file = Some(script.file.clone());
         }
         if !route_path.ends_with('/') && node.is_dir {
             return redirect(path, query);
@@ -96,11 +98,11 @@ impl StaticFiles {
             return empty(StatusCode::FORBIDDEN);
         }
         let source = file.clone();
-        let file = if client_unpack && rel == "index.html" { self.with_client_script(file) } else { file };
-        // our index names the script by hash, so it is revalidated on every load and its tag carries that hash: an
-        // upgrade reaches viewers although the file's length and mtime stay the same
+        let file = if rel == "index.html" { self.with_client_scripts(file, scripts) } else { file };
+        // our index names the scripts by hash, so it is revalidated on every load and its tag carries those hashes:
+        // an upgrade reaches viewers although the file's length and mtime stay the same
         let scripted_index = !Arc::ptr_eq(&file, &source);
-        let cache_control = if Arc::ptr_eq(&file, &CLIENT_SCRIPT) {
+        let cache_control = if script.is_some() {
             // its URL carries a hash of its body, so a page load need not revalidate it
             Some("public, max-age=31536000, immutable")
         } else {
@@ -108,7 +110,7 @@ impl StaticFiles {
         };
         let mut etag = format!("{:x}{:x}{:x}", file.len, java_path_hash(&join(&self.root, &java_path)), file.mtime_ms);
         if scripted_index {
-            etag = format!("{etag}-{}", SCRIPT.hash);
+            etag = format!("{etag}-{}", scripts.hash());
         }
         if not_modified(headers, file.mtime_ms, &etag, scripted_index) {
             let mut res = empty(StatusCode::NOT_MODIFIED);

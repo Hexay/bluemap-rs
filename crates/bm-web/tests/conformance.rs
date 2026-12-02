@@ -104,6 +104,8 @@ fn start_ours(web: &Path) -> Served {
     let storage = FileStorage::new(web.join("maps"), Compression::Gzip).read_only(true);
     let mut options = WebOptions::new(web);
     options.additional_headers = HEADERS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    // Java's index.html, byte for byte: no client scripts
+    options.client_unpack = false;
     let mut app = WebApp::new(options).unwrap();
     app.add_map("vanilla", MapRoute { storage: storage.map("vanilla").unwrap(), live: None }).unwrap();
     Served::start(app)

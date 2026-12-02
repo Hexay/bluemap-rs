@@ -1,15 +1,9 @@
 //! Client-side unpacking of packed hires tiles (docs/18). A storage that packs its hires tiles normally has the
 //! server unpack and recompress each one; a client that names [`MEDIA_TYPE`] in `Accept` gets the stored model
-//! body instead and unpacks it itself. The webapp is taught to by one script (`client/unpack.js`, a WASM build of
-//! the unpacker inside) that the server adds to `index.html` while it serves such a storage.
+//! body instead and unpacks it itself. The webapp is taught to by a script (`client/unpack.js`, a WASM build of
+//! the unpacker inside) that the server adds to `index.html` while it serves such a storage ([`crate::client_script`]).
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::LazyLock;
-
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use bm_storage::Compression;
-use bytes::Bytes;
 use http::HeaderMap;
 use http::header::ACCEPT;
 
@@ -17,42 +11,6 @@ use http::header::ACCEPT;
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.bluemap.bmq3";
 /// `Content-Type` of a model body's zstd frame sent as is, and what a client that decodes one puts in `Accept`.
 pub(crate) const FRAME_MEDIA_TYPE: &str = "application/vnd.bluemap.bmq3+zstd";
-/// In the script's file name; an `index.html` that already mentions it is left alone.
-const SCRIPT_STEM: &str = "bluemap-rs-unpack";
-const WASM_PLACEHOLDER: &str = "__UNPACK_WASM_BASE64__";
-/// `unpack.js` is one scope; what grew out of it stays in files of its own.
-const PARTS_PLACEHOLDER: &str = "// __CLIENT_PARTS__";
-const PARTS: &str = concat!(
-    include_str!("../client/prefetch.js"),
-    include_str!("../client/revalidate.js"),
-    include_str!("../client/slots.js"),
-    include_str!("../client/marker_batch.js"),
-    include_str!("../client/markers.js"),
-    include_str!("../client/marker_poll.js")
-);
-
-pub(crate) struct Script {
-    /// Relative to the webroot; carries [`Script::hash`], so a new build is a new URL.
-    pub path: String,
-    /// Of the body, 8 hex digits.
-    pub hash: String,
-    pub body: Bytes,
-}
-
-pub(crate) static SCRIPT: LazyLock<Script> = LazyLock::new(|| {
-    let wasm = STANDARD.encode(include_bytes!("../client/unpack.wasm"));
-    let body = include_str!("../client/unpack.js").replace(PARTS_PLACEHOLDER, PARTS).replace(WASM_PLACEHOLDER, &wasm);
-    let mut hasher = DefaultHasher::new();
-    body.hash(&mut hasher);
-    let hash = format!("{:08x}", hasher.finish() as u32);
-    Script { path: format!("assets/{SCRIPT_STEM}-{hash}.js"), hash, body: body.into() }
-});
-
-/// [`SCRIPT`]'s path under any build's hash: an `index.html` cached before an upgrade still names the old one.
-pub(crate) fn is_script_path(rel: &str) -> bool {
-    let hash = rel.strip_prefix("assets/").and_then(|r| r.strip_prefix(SCRIPT_STEM)).and_then(|r| r.strip_prefix('-'));
-    hash.and_then(|h| h.strip_suffix(".js")).is_some_and(|h| h.len() == 8 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-}
 
 /// What a request's `Accept` asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,51 +67,9 @@ impl Form {
     }
 }
 
-/// `index_html` with the client script loaded ahead of the webapp's own; `None` if there is nothing to add it in
-/// front of or it is there already. `defer`: it downloads alongside the webapp's module script instead of
-/// holding up the parser for a round trip, and deferred and module scripts run in document order, ours first.
-pub(crate) fn with_script(index_html: &[u8]) -> Option<Vec<u8>> {
-    let html = std::str::from_utf8(index_html).ok()?;
-    let at = html.find("<script").filter(|_| !html.contains(SCRIPT_STEM))?;
-    Some(format!("{}{}\n      {}", &html[..at], tag(), &html[at..]).into_bytes())
-}
-
-fn tag() -> String {
-    format!("<script src=\"./{}\" defer></script>", SCRIPT.path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn script_goes_in_front_of_the_webapp_once() {
-        let html = b"<head><title>x</title>\n<script type=\"module\" src=\"./assets/index.js\"></script></head>";
-        let made = String::from_utf8(with_script(html).unwrap()).unwrap();
-        let tag = tag();
-        assert!(made.find(&tag).unwrap() < made.find("type=\"module\"").unwrap());
-        assert_eq!(
-            made.replace(&tag, "").replace("\n      <script type", "<script type"),
-            String::from_utf8_lossy(html)
-        );
-        assert_eq!(with_script(made.as_bytes()), None);
-        assert_eq!(with_script(b"<html></html>"), None);
-        assert!(!SCRIPT.body.windows(WASM_PLACEHOLDER.len()).any(|w| w == WASM_PLACEHOLDER.as_bytes()));
-    }
-
-    #[test]
-    fn script_paths_of_any_build() {
-        assert!(is_script_path(&SCRIPT.path));
-        assert!(is_script_path("assets/bluemap-rs-unpack-0123abcd.js"));
-        for other in [
-            "assets/bluemap-rs-unpack-0123abc.js",
-            "assets/bluemap-rs-unpack-0123abcg.js",
-            "bluemap-rs-unpack-0123abcd.js",
-            "assets/bluemap-rs-unpack-0123abcd.js.map",
-        ] {
-            assert!(!is_script_path(other), "{other}");
-        }
-    }
 
     #[test]
     fn accept_names_the_media_type() {

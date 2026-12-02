@@ -26,6 +26,14 @@ enum Command {
     },
     /// Compare a whole bluemap-rs webroot with Java BlueMap's (map data and root settings.json); exit 1 if different
     CompareWebroots { golden: PathBuf, candidate: PathBuf },
+    /// Move a map's terrain by DY blocks, rewriting the webroot's tiles in place (copy it first)
+    ShiftY {
+        webroot: PathBuf,
+        #[arg(long, allow_hyphen_values = true)]
+        dy: i32,
+        #[arg(long)]
+        map: Option<String>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -53,6 +61,11 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::DiffRender(a) => diff_render(a),
         Command::Roundtrip { webroot, map } => roundtrip(&webroot, map.as_deref()),
+        Command::ShiftY { webroot, dy, map } => {
+            let s = bm_golden::shift::shift_y(&WebrootMap::open(&webroot, map.as_deref())?, dy)?;
+            println!("shifted {} hires and {} lowres tiles by {dy}", s.hires, s.lowres);
+            Ok(())
+        }
         Command::CompareWebroots { golden, candidate } => {
             let comparison = bm_golden::compare::compare_webroots(&golden, &candidate)?;
             println!("{comparison}");

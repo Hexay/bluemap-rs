@@ -1,6 +1,6 @@
 //! Client-side unpacking (docs/18): a client that asks for it gets the hires tiles of an optimized storage as
 //! stored and unpacks them to the PRBM everyone else is sent; `index.html` loads the script that asks, only while
-//! such a storage is served; and the server option turns all of it off.
+//! such a storage is served (the height-fix script always); and the server option turns all of it off.
 
 mod common;
 
@@ -114,8 +114,8 @@ fn index_loads_the_script_only_for_a_packing_storage() {
     assert!((old_build.status, &old_build.body) == (200, &js.body), "an index cached before an upgrade names it");
     let plain_index = get(serve(map(&compat, Format::Compat), &compat, true).addr, "/", &[]);
     assert_eq!(script_tag(&plain_index.body), None);
+    assert!(String::from_utf8_lossy(&plain_index.body).contains("assets/bluemap-rs-height-"), "the height fix");
     assert_ne!(index.header("etag"), plain_index.header("etag"));
-    assert_eq!(plain_index.header("cache-control"), None, "additional-headers decide, like Java");
 
     let compat_served = serve(map(&compat, Format::Compat), &compat, true);
     assert_eq!(get(compat_served.addr, &format!("/{script}"), &[]).status, 404);
@@ -133,7 +133,7 @@ fn index_with_the_script_revalidates() {
     let (etag, modified) = (index.header("etag").unwrap(), index.header("last-modified").unwrap());
     let script = script_tag(&index.body).unwrap();
     let hash = script.trim_start_matches("assets/bluemap-rs-unpack-").trim_end_matches(".js");
-    assert!(etag.ends_with(&format!("-{hash}")), "{etag}");
+    assert!(etag.contains(&format!("-{hash}-")), "{etag}");
     let again = get(s.addr, "/index.html", &[("If-None-Match", etag), ("If-Modified-Since", modified)]);
     assert_eq!((again.status, again.header("cache-control")), (304, Some("no-cache")));
     // what a browser holding the page of a build with another script sends
@@ -147,7 +147,9 @@ fn the_server_option_turns_it_off() {
     assert!(bm_config::WebserverConfig::default().client_unpack, "webserver.conf without the key");
     let dir = tempfile::tempdir().unwrap();
     let s = serve(map(dir.path(), Format::Optimized), dir.path(), false);
-    assert_eq!(script_tag(&get(s.addr, "/", &[]).body), None);
+    let index = get(s.addr, "/", &[]);
+    assert!(!String::from_utf8_lossy(&index.body).contains("bluemap-rs-"), "no client scripts at all");
+    assert_eq!(index.header("cache-control"), None, "additional-headers decide, like Java");
     let r = get(s.addr, TILE, &[UNPACKS, ("Accept-Encoding", "gzip")]);
     assert_eq!((r.header("content-type"), r.header("vary")), (PRBM_TYPE, Some("Accept-Encoding")));
     assert!(r.decoded() == prbm());
