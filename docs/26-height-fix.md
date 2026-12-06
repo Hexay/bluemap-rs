@@ -27,6 +27,24 @@ Runtime patches on `window.bluemap`, applied by polling (a map switch brings new
 - Lowres: each loaded tile samples five heights from its texture; if any is beyond ±256, the mesh gets its own
   `boundingSphere` (three.js `Frustum.intersectsObject` prefers it) centred on that range, padded by 256.
 
+The client also corrects a lowres geometry edge case: empty columns have transparent colour but placeholder height 0,
+and the upstream vertex shader still uses that height. On each loaded lowres tile, `height.js` copies the encoded
+height of the nearest populated column into empty columns in the in-memory texture. This prevents a terrain edge
+from stretching to y=0; the height correction leaves stored PNGs, colour pixels, and populated-column heights
+unchanged. A fully empty tile waits hidden until a populated tile at the same LOD is loaded, then uses that tile's
+median sampled height for its void surface. Empty columns are excluded from the lowres bounds samples.
+
+The lowres PNG stores height bytes in RGB channels of its transparent metadata pixels. When correcting empty columns,
+`height.js` also sets the metadata alpha to 255: a canvas round-trip can clear RGB values of fully transparent pixels,
+which would otherwise leave the height at zero and recreate a tall wall. This metadata alpha is not used by the
+shader; the colour half of the texture remains unchanged and transparent as before.
+
+Coarser LODs also contain partially covered pixels at terrain edges. Their color alpha records fractional coverage,
+but BlueMap's downsampler averages height across the whole group, including empty columns as height zero. The resulting
+edge height is therefore pulled toward zero (for example, height −289 at alpha 40/255). `height.js` scales such
+heights back by `255 / alpha` before the shader uses them, while leaving the color alpha untouched. This keeps the
+coarse terrain surface at the actual ground elevation instead of extruding a tall wall.
+
 Not fixed: the view-switch animation (`setPerspectiveView`) still swings toward y=0 for its ~½ s; lowres heights
 below 0 read one block high (`-(65535 - u)`, upstream's quirk in the shaders, kept).
 
