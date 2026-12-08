@@ -2,6 +2,7 @@
 const BUCKETS = [
   ["webapp+three", (u) => /\/assets\/index-[^/]*\.js/.test(u)],
   ["unpack.js", (u) => /bluemap-rs-unpack/.test(u)],
+  ["height.js", (u) => /bluemap-rs-height/.test(u)],
   ["other script", (u) => u !== ""],
 ];
 

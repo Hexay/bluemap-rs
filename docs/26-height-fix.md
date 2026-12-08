@@ -24,26 +24,30 @@ Runtime patches on `window.bluemap`, applied by polling (a map switch brings new
   exactly. Elsewhere the target stays ≤ 100 above or ≤ 330 below the terrain, the same envelope vanilla maps get.
 - Terrain probe: where the hires tile's bounding box leaves 0..300, cast from its top through its full height;
   otherwise upstream's probe.
-- Lowres: each loaded tile samples five heights from its texture; if any is beyond ±256, the mesh gets its own
-  `boundingSphere` (three.js `Frustum.intersectsObject` prefers it) centred on that range, padded by 256.
+- Lowres (`client/height_lowres.js`, included into `height.js`'s scope by `client_script.rs`), below.
 
-The client also corrects a lowres geometry edge case: empty columns have transparent colour but placeholder height 0,
-and the upstream vertex shader still uses that height. On each loaded lowres tile, `height.js` copies the encoded
-height of the nearest populated column into empty columns in the in-memory texture. This prevents a terrain edge
-from stretching to y=0; the height correction leaves stored PNGs, colour pixels, and populated-column heights
-unchanged. A fully empty tile waits hidden until a populated tile at the same LOD is loaded, then uses that tile's
-median sampled height for its void surface. Empty columns are excluded from the lowres bounds samples.
+### Lowres
 
-The lowres PNG stores height bytes in RGB channels of its transparent metadata pixels. When correcting empty columns,
-`height.js` also sets the metadata alpha to 255: a canvas round-trip can clear RGB values of fully transparent pixels,
-which would otherwise leave the height at zero and recreate a tall wall. This metadata alpha is not used by the
-shader; the colour half of the texture remains unchanged and transparent as before.
+Empty lowres columns keep height 0, and the vertex shader lifts every column to its height; the fragment shader only
+discards empty pixels within 800 blocks (`LowresFragmentShader.js:91`) and draws them opaque beyond. On a map far
+from y=0 that is a floor at y=0 and walls from the terrain edge up (or down) to it. Coarser LODs add more: the
+downsampler (`bm-map` `lowres/downsample.rs`, as Java) averages height over each group with empty columns as 0, while
+colour alpha keeps the covered share, so edge pixels are pulled toward 0.
 
-Coarser LODs also contain partially covered pixels at terrain edges. Their color alpha records fractional coverage,
-but BlueMap's downsampler averages height across the whole group, including empty columns as height zero. The resulting
-edge height is therefore pulled toward zero (for example, height −289 at alpha 40/255). `height.js` scales such
-heights back by `255 / alpha` before the shader uses them, while leaving the color alpha untouched. This keeps the
-coarse terrain surface at the actual ground elevation instead of extruding a tall wall.
+Each lowres tile is handled once, as it loads (tiles whose load began before the script are picked up on its next
+tick):
+
+- A map stays upstream's, untouched, while every tile's heights lie within vanilla's build limits (−64..320), judged
+  from every 8th height in each direction (an exact nearest-neighbour downscale, 1/64 of a full read). The first tile
+  outside makes the map "far"; from then on every tile of it, loaded before or after, is read in full and patched.
+- Patching, in the in-memory texture only: on LOD > 1 a partially covered pixel's height is scaled by 255/alpha,
+  clamped to the tile's fully covered heights (LOD 1 has partial alpha only for translucent tops, never rescaled);
+  then every empty column takes the nearest written column's height (BFS). "Written" is the height pixel's alpha on
+  LOD 1 (tiles there carry heights for columns without colour) and the colour alpha on coarser LODs (which write every
+  pixel). Height pixels get alpha 255: a canvas drops the RGB of fully transparent pixels.
+- A tile with no written column is hidden until a tile of its LOD has a height for it (that tile's mean).
+- Each patched tile gets its own `boundingSphere` from its exact height range (three.js
+  `Frustum.intersectsObject` prefers it), so tiles far from y=0 aren't culled while on screen.
 
 Not fixed: the view-switch animation (`setPerspectiveView`) still swings toward y=0 for its ~½ s; lowres heights
 below 0 read one block high (`-(65535 - u)`, upstream's quirk in the shaders, kept).
@@ -60,21 +64,30 @@ don't get it.
 
 ```
 cp -a work/bluemap/vanilla-512 <dir>/m3000    # and orig, p2000; give each its own webserver.conf port
-cargo run -p bm-golden --release -- shift-y <dir>/m3000/web --dy -3000
+cargo run -p bm-golden --release -- shift-y <dir>/m3000/web --dy=-3000
 (cd <dir>/m3000 && bluemap -w) …
 node tools/webperf/height_check.mjs <out> <orig url> <m3000 url> <p2000 url>
+node tools/webperf/lowres_check.mjs <orig url>=64 <m3000 url>=-2936 <p2000 url>=2064
 ```
 
-`height_check.mjs` screenshots each map at flat 100/600/1500/4000 and perspective 100/600/1500, upstream and fixed,
-and prints the share of pixels that differ from the unshifted map. 2026-12-02, vanilla-512:
+`shift-y` moves hires and LOD 1 and rebuilds the coarser LODs from LOD 1 with `bm-map`'s downsampler, so their edges
+average in empty columns as a render's would (`--dy=0` reproduces the original tiles pixel for pixel). The
+`structures` fixture shifted the same way adds LOD-1 pixels with translucent tops.
 
-| view | −3000 upstream | −3000 fixed | +2000 upstream | +2000 fixed |
+`height_check.mjs` screenshots each map at flat 100/600/1500/4000 and perspective 100/600/1500 and prints the share
+of pixels that differ from the unshifted map; flat views are height-independent, so ≈0 % is the pass. In perspective
+the fixed camera sits up to ~160 blocks higher or lower relative to the terrain than on the vanilla map (`ref` vs 0),
+so those pictures differ in scale. 2026-12-08, vanilla-512, before and after the lowres fix:
+
+| view | −3000 before | −3000 after | +2000 before | +2000 after |
 |---|---|---|---|---|
-| flat 100 / 600 / 1500 / 4000 | 55 / 3.9 / 2.4 / 0.3 % | 0.5 / 0.1 / 0 / 0 % | 0.6 / 0.9 / 0 / 0 % | 0 / 0.1 / 0 / 0 % |
-| perspective 100 / 600 / 1500 | 88 / 16 / 2.4 % | 21 / 8 / 0.9 % | 16 / 51 / 2.4 % | 17 / 31 / 1.8 % |
+| flat 100 / 600 / 1500 / 4000 | 23.8 / 3.4 / 0 / 0 % | 0 / 0 / 0 / 0 % | 0 / 1.1 / 0 / 0 % | 0 / 0 / 0 / 0 % |
+| perspective 100 / 600 / 1500 | 40 / 11 / 2.5 % | 20 / 7.9 / 0.9 % | 45 / 32 / 1.8 % | 14 / 33 / 1.8 % |
 
-Flat views are height-independent, so ≈0 % is the pass. In perspective the fixed camera sits up to ~160 blocks
-higher or lower relative to the terrain than on the vanilla map (`ref` vs 0), so the pictures differ in scale; the
-screenshots show the whole map, where upstream shows a distant scrap without hires (−3000) or the camera under the
-water surface (+2000). The unshifted map renders the same with and without the fix (identical PNGs wherever no
-animated hires texture is on screen).
+`lowres_check.mjs`, same day: before, 67 % of LOD-1 and 93–100 % of LOD-2/3 heights on the shifted maps lay more than
+400 blocks from the ground, and only 5 of 28 tiles had a fitted bounding sphere; after, none on any LOD of either map
+or the shifted `structures`, every tile patched and fitted; on vanilla no texture replaced and no sphere set.
+
+Cost (`tools/webperf/run.mjs --scenario initial-load --cpu-profile`, `height.js` self time for the 28 lowres tiles,
+contended box): vanilla 46 ms (unfixed 43 ms: only the 1/64 sample per tile); −3000 about 420 ms, ~15 ms per tile
+once on load; nothing per frame or per tick after that.
