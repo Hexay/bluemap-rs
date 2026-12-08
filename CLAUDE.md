@@ -25,7 +25,7 @@ decisions); subsystem research is `docs/01`–`09`, later docs are numbered by t
 - `bm-config` — HOCON parser (Configurate-compatible), typed configs, template generation
 - `bm-web` — axum server: embedded BlueMap 5.29 webapp, map routes, live JSON + SSE; packed tiles for browsers running
   `client/unpack.js`, `server-unpack` for the rest (docs/18); `client/height.js` on every site: terrain far from y=0
-  (BlueMap#805, docs/26; repro `bm-golden shift-y` + `tools/webperf/height_check.mjs`)
+  (BlueMap#805, docs/26; repro `bm-golden shift-y` + `tools/webperf/height_check.mjs`, `lowres_check.mjs`)
 - `bm-wasm` — the BMQ3 unpacker behind that script; build checked in as `crates/bm-web/client/unpack.wasm`
 - `bm-engine` — render pipeline (`Service`, `MapContext`, `update_map`), persistence thread, `-u` queue and watcher
 - `bm-cli` — `bluemap` binary (BlueMapCLI flags, exit codes, log format); hidden `--plugin-ipc` = plugin core

@@ -60,8 +60,13 @@ pub(crate) static UNPACK: LazyLock<Script> = LazyLock::new(|| {
     Script::new("bluemap-rs-unpack", body)
 });
 
-pub(crate) static HEIGHT: LazyLock<Script> =
-    LazyLock::new(|| Script::new("bluemap-rs-height", include_str!("../client/height.js").to_owned()));
+const HEIGHT_LOWRES_PLACEHOLDER: &str = "// __HEIGHT_LOWRES__";
+
+pub(crate) static HEIGHT: LazyLock<Script> = LazyLock::new(|| {
+    let body = include_str!("../client/height.js")
+        .replace(HEIGHT_LOWRES_PLACEHOLDER, include_str!("../client/height_lowres.js"));
+    Script::new("bluemap-rs-height", body)
+});
 
 /// Which scripts a site's `index.html` loads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +139,9 @@ mod tests {
         assert!(height_only.contains(&height) && !height_only.contains("bluemap-rs-unpack"));
         let crate::static_cache::Content::Memory(body) = &UNPACK.file.content else { panic!("generated in memory") };
         assert!(!String::from_utf8_lossy(body).contains(WASM_PLACEHOLDER));
+        let crate::static_cache::Content::Memory(body) = &HEIGHT.file.content else { panic!("generated in memory") };
+        let body = String::from_utf8_lossy(body);
+        assert!(!body.contains(HEIGHT_LOWRES_PLACEHOLDER) && body.contains("function patchLowres"));
     }
 
     #[test]

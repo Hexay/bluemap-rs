@@ -16,6 +16,8 @@ const option = (name, fallback) => {
 const cpus = Number(option("--cpus", "2"));
 const maxRss = Number(option("--max-rss", "2500"));
 const chrome = option("--chrome", join(homedir(), ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"));
+// `--variants fixed`: one pass, for pages without our height.js (e.g. builds of the upstream webapp itself)
+const variants = option("--variants", "upstream,fixed").split(",");
 const [outDir, ...urls] = args;
 if (urls.length < 2) throw new Error("usage: height_check.mjs <out dir> <reference url> <shifted url>...");
 const log = (m) => process.stderr.write(`${m}\n`);
@@ -42,8 +44,10 @@ const SHOW = (v) => `new Promise((resolve) => {
   const poll = () => {
     const m = app.mapViewer.map;
     const loading = [m.hiresTileManager, ...m.lowresTileManager].reduce((n, t) => n + (t.currentlyLoading || 0), 0);
-    const cam = app.mapViewer.camera.position.toArray().map((x) => x.toFixed(1)).join();
-    still = loading === 0 && cam === last ? still + 1 : 0;
+    // the hires count too: right after a page load, nothing is loading yet before the first hires tiles queue
+    const cam = app.mapViewer.camera.position.toArray().map((x) => x.toFixed(1)).join() + "/" + m.hiresTileManager.tiles.size;
+    const hiresDue = m.hiresTileManager.tiles.size > 0 || performance.now() - t0 > 10000;
+    still = loading === 0 && cam === last && hiresDue ? still + 1 : 0;
     last = cam;
     if (still < 8 && performance.now() - t0 < 60000) return setTimeout(poll, 250);
     resolve({ targetY: Math.round(cm.position.y), cameraY: Math.round(app.mapViewer.camera.position.y), loading });
@@ -119,5 +123,5 @@ async function variant(name, tuning) {
 
 installTeardown(log);
 if (!(await waitForTurn(10 * 60e3, log))) throw new Error("another webperf run stayed live for 10 min");
-for (const [name, tuning] of Object.entries(VARIANTS)) await variant(name, tuning);
+for (const name of variants) await variant(name, VARIANTS[name]);
 process.exit(0);
