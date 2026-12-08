@@ -1,11 +1,13 @@
 use bm_storage::{Compression, Stored};
 use http::HeaderMap;
 
+use crate::access_log::{escape_control_chars, forwarded_for};
 use crate::encoding::{Accepted, Encoded, encode};
 use crate::http_date::java_http_date;
 use crate::javafmt::{Arg, JavaFormat};
 use crate::map_handler::parse_tile;
-use crate::paths::{Resolved, java_query_string, resolve};
+use crate::paths::{Resolved, collapse_leading_slashes, mount_remainder, resolve};
+use crate::request_check::java_uri_target;
 use crate::{content_type, java_host_address};
 
 #[test]
@@ -24,10 +26,52 @@ fn log_format_matches_java() {
 }
 
 #[test]
-fn query_strings_are_reencoded_like_java() {
-    assert_eq!(java_query_string(None), "");
-    assert_eq!(java_query_string(Some("a=b%20c&d")), "a=b+c&d");
-    assert_eq!(java_query_string(Some("a=1&&b=x/y&a=2")), "a=2&b=x%2Fy");
+fn raw_paths_route_like_java_mounts() {
+    assert_eq!(collapse_leading_slashes("///a//b/"), "/a//b/");
+    assert_eq!(collapse_leading_slashes("/"), "/");
+    assert_eq!(collapse_leading_slashes(""), "");
+    assert_eq!(mount_remainder("/maps/world", "world"), Some("/"));
+    assert_eq!(mount_remainder("/maps/world/", "world"), Some("/"));
+    assert_eq!(mount_remainder("/maps/world///tiles/x", "world"), Some("/tiles/x"));
+    assert_eq!(mount_remainder("/maps/worlds/x", "world"), None);
+    assert_eq!(mount_remainder("/maps/wor%6Cd/x", "world"), None);
+    assert_eq!(mount_remainder("/maps//world/x", "world"), None);
+}
+
+#[test]
+fn request_targets_validate_like_java_uri() {
+    for ok in ["/", "/a-_.!~*'():@&=+$,;/b", "/%2e%2E", "/ü"] {
+        assert!(java_uri_target(ok, None), "{ok}");
+    }
+    for bad in ["*", "/a|b", "/a[0]", "/a\\b", "/a^b", "/a`b", "/{}", "/\"", "/%", "/%2", "/%zz", "/a\u{3000}b"] {
+        assert!(!java_uri_target(bad, None), "{bad}");
+    }
+    assert!(java_uri_target("/", Some("a=[1]&b=?/:@")));
+    assert!(java_uri_target("/", Some("")));
+    for bad in ["a|b", "a^b", "a{b}", "a\\b", "%g0", "a`b"] {
+        assert!(!java_uri_target("/", Some(bad)), "{bad}");
+    }
+}
+
+#[test]
+fn forwarded_for_and_escapes_follow_logging_request_handler() {
+    let xff = |lines: &[&[u8]]| {
+        let mut h = HeaderMap::new();
+        lines.iter().for_each(|l| {
+            h.append("x-forwarded-for", http::HeaderValue::from_bytes(l).unwrap());
+        });
+        forwarded_for(&h)
+    };
+    assert_eq!(xff(&[]), None);
+    assert_eq!(xff(&[b""]), None);
+    assert_eq!(xff(&[b",,"]), None);
+    assert_eq!(xff(&[b"1.2.3.4, 5.6.7.8"]).as_deref(), Some("1.2.3.4"));
+    assert_eq!(xff(&[b"", b"1.1.1.1", b"2.2.2.2"]).as_deref(), Some("1.1.1.1"), "first line wins");
+    assert_eq!(xff(&[b" ,b"]).as_deref(), Some(""));
+    assert_eq!(xff(&[b"a\tb"]).as_deref(), Some("a\tb"));
+    assert_eq!(xff(&["\u{85}x".as_bytes()]).as_deref(), Some("\u{85}x"));
+    assert_eq!(escape_control_chars("a\tb\r\n\u{0}\u{7f}\u{85}é"), "a\\tb\\r\\n\\u0000\\u007f\\u0085é");
+    assert!(matches!(escape_control_chars("/plain?x=1"), std::borrow::Cow::Borrowed(_)));
 }
 
 #[test]

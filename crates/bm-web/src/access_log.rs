@@ -1,6 +1,8 @@
 //! `LoggingRequestHandler`: one line per request in the configured Java format, 5xx as warnings. Args: 1 source ip,
-//! 2 leftmost `X-Forwarded-For` (else the source), 3 method, 4 `path?query`, 5 version, 6 status code, 7 reason.
+//! 2 leftmost `X-Forwarded-For` (else the source), 3 method, 4 `path?query`, 5 version, 6 status code, 7 reason;
+//! 2-5 with control characters escaped.
 
+use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::net::IpAddr;
@@ -36,12 +38,43 @@ pub trait LogSink: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct RequestInfo<'a> {
     pub source: IpAddr,
-    pub forwarded_for: Option<&'a str>,
+    /// [`forwarded_for`] of the request headers.
+    pub forwarded_for: Option<String>,
     pub method: &'a str,
-    /// Logged as `path + "?" + query` even for an empty query, like Java (`/index.html?`).
+    /// Raw (still percent-encoded) with leading slashes collapsed; logged as `path?query`, without `?` for an empty
+    /// query.
     pub path: &'a str,
+    /// Raw.
     pub query: &'a str,
     pub version: &'static str,
+}
+
+/// `LoggingRequestHandler`'s `X-Forwarded-For`: the first comma-separated value of all its lines joined.
+pub fn forwarded_for(headers: &http::HeaderMap) -> Option<String> {
+    let joined = crate::request_check::joined(headers, http::header::HeaderName::from_static("x-forwarded-for"))?;
+    // Java's `split` drops trailing empty strings, so only all-empty segments leave no value
+    if joined.split(',').all(str::is_empty) {
+        return None;
+    }
+    Some(joined.split(',').next().unwrap_or("").trim_matches(|c: char| c <= ' ').to_owned())
+}
+
+/// `LoggingRequestHandler.escapeControlCharacters`.
+pub fn escape_control_chars(s: &str) -> Cow<'_, str> {
+    if !s.chars().any(char::is_control) {
+        return Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len() + 16);
+    for c in s.chars() {
+        match c {
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    Cow::Owned(out)
 }
 
 pub struct AccessLog {
@@ -71,13 +104,14 @@ impl AccessLog {
             return;
         }
         let source = java_host_address(req.source);
-        let xff = req.forwarded_for.unwrap_or(&source);
+        let xff = req.forwarded_for.as_deref().unwrap_or(&source);
+        let address = if req.query.is_empty() { req.path.to_owned() } else { format!("{}?{}", req.path, req.query) };
         let line = self.format.format(&[
             Arg::Str(source.as_str().into()),
-            Arg::Str(xff.into()),
-            Arg::Str(req.method.into()),
-            Arg::Str(format!("{}?{}", req.path, req.query).into()),
-            Arg::Str(req.version.into()),
+            Arg::Str(escape_control_chars(xff)),
+            Arg::Str(escape_control_chars(req.method)),
+            Arg::Str(escape_control_chars(&address)),
+            Arg::Str(escape_control_chars(req.version)),
             Arg::Int(status.into()),
             Arg::Str(reason.into()),
         ]);

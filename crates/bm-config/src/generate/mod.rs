@@ -15,7 +15,7 @@ use crate::template::ConfigTemplate;
 
 /// The BlueMap release this build is a drop-in for: its templates and `${version}`, the `settings.json` version,
 /// the embedded webapp and the `Server` header.
-pub const BLUEMAP_VERSION: &str = "5.29";
+pub const BLUEMAP_VERSION: &str = "5.30";
 
 const CORE: &str = include_str!("../../templates/bluemap/core.conf");
 const WEBSERVER: &str = include_str!("../../templates/bluemap/webserver.conf");

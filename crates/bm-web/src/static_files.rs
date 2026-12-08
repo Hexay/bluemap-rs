@@ -16,7 +16,7 @@ use crate::client_script::Scripts;
 use crate::content_type;
 use crate::encoding::Accepted;
 use crate::http_date::parse_http_date;
-use crate::paths::{Resolved, java_path_hash, join, resolve, unnormalized};
+use crate::paths::{Resolved, decode_path, java_path_hash, join, resolve, unnormalized};
 use crate::response::{empty, header_static};
 use crate::static_cache::{Content, FileEntry, StaticCache};
 
@@ -53,12 +53,12 @@ impl StaticFiles {
         made
     }
 
-    /// `route_path` is the router's path (leading `/` stripped, `/` for the root); `query` is Java's re-encoded one.
-    /// `scripts`: the client scripts to serve and load from `index.html`.
+    /// `raw` is the raw path with leading slashes collapsed and `query` the raw query: both go into redirects as
+    /// sent. `scripts`: the client scripts to serve and load from `index.html`.
     pub async fn handle(
         &self,
         method: &Method,
-        route_path: &str,
+        raw: &str,
         query: &str,
         headers: &HeaderMap,
         scripts: Scripts,
@@ -66,7 +66,8 @@ impl StaticFiles {
         if !method.as_str().eq_ignore_ascii_case("GET") {
             return empty(StatusCode::BAD_REQUEST);
         }
-        let path = route_path.strip_prefix('/').unwrap_or(route_path);
+        let decoded = decode_path(raw);
+        let path = decoded.strip_prefix('/').unwrap_or(&decoded);
         let path = path.strip_suffix('/').unwrap_or(path);
         let rel = match resolve(path) {
             Resolved::Inside(rel) => rel,
@@ -78,8 +79,8 @@ impl StaticFiles {
         if let Some(script) = script {
             node.file = Some(script.file.clone());
         }
-        if !route_path.ends_with('/') && node.is_dir {
-            return redirect(path, query);
+        if !raw.ends_with('/') && node.is_dir {
+            return redirect(raw, query);
         }
         let with_index = |p: &str| if p.is_empty() { "index.html".to_owned() } else { format!("{p}/index.html") };
         // the ETag hashes the path as requested, before normalization, like Java
@@ -152,10 +153,10 @@ impl StaticFiles {
     }
 }
 
-fn redirect(path: &str, query: &str) -> Response<Body> {
+fn redirect(raw: &str, query: &str) -> Response<Body> {
     let mut res = empty(StatusCode::SEE_OTHER);
     let q = if query.is_empty() { String::new() } else { format!("?{query}") };
-    if let Ok(loc) = HeaderValue::from_str(&format!("/{path}/{q}")) {
+    if let Ok(loc) = HeaderValue::from_bytes(format!("{raw}/{q}").as_bytes()) {
         res.headers_mut().insert(LOCATION, loc);
     }
     res

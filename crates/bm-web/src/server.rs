@@ -1,9 +1,10 @@
-//! Binding exactly the configured address (#736) and serving HTTP/1.1 with bounded headers, header-read timeouts
-//! and graceful shutdown. "WebServer started." is logged only once the socket is listening (#568).
+//! Binding exactly the configured address (#736) and serving HTTP/1.1 with BlueMap 5.30's head size, read timeout
+//! and connection limits, and graceful shutdown. "WebServer started." is logged only once the socket is listening (#568).
 
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use hyper::body::Incoming;
@@ -12,18 +13,25 @@ use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use socket2::{Domain, Socket, Type};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tower::ServiceExt;
 
 use crate::WebError;
 use crate::app::{PeerAddr, WebApp};
 
-const MAX_HEADER_BUF: usize = 64 * 1024;
-const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_BUF: usize = 64 * 1024;
+/// Java's `MAX_HEAD_SIZE`: request line and headers; more is a 431.
+const MAX_HEAD: usize = 32 * 1024;
+/// Java's `READ_TIMEOUT`, a per-read socket timeout there: ours bounds the whole head and keep-alive idling.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Java's `MAX_CONNECTIONS`: further connections are closed right after accept.
+const MAX_CONNECTIONS: usize = 5000;
 
 pub struct WebServer {
     listener: TcpListener,
     all_interfaces: bool,
+    max_connections: usize,
 }
 
 impl WebServer {
@@ -38,7 +46,7 @@ impl WebServer {
                 Err(_) => listen(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port), false)
                     .map_err(|source| WebError::Bind { addr: v6, source })?,
             };
-            return Ok(Self { listener, all_interfaces: true });
+            return Ok(Self { listener, all_interfaces: true, max_connections: MAX_CONNECTIONS });
         }
         let host = if ip == "#getLocalHost" {
             gethostname::gethostname().to_string_lossy().into_owned()
@@ -47,7 +55,12 @@ impl WebServer {
         };
         let addr = resolve(&host, port).await.map_err(|source| WebError::Resolve { ip: ip.to_owned(), source })?;
         let listener = listen(addr, false).map_err(|source| WebError::Bind { addr, source })?;
-        Ok(Self { listener, all_interfaces: false })
+        Ok(Self { listener, all_interfaces: false, max_connections: MAX_CONNECTIONS })
+    }
+
+    /// Open connections allowed at once (default 5000, like Java).
+    pub fn with_max_connections(self, max_connections: usize) -> Self {
+        Self { max_connections, ..self }
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -69,12 +82,14 @@ impl WebServer {
         let mut http = hyper::server::conn::http1::Builder::new();
         http.timer(TokioTimer::new())
             .header_read_timeout(HEADER_READ_TIMEOUT)
-            .max_buf_size(MAX_HEADER_BUF)
+            .max_buf_size(MAX_BUF)
+            .max_header_size(MAX_HEAD)
             .title_case_headers(true)
             // Java sends no Date header
             .auto_date_header(false)
             .keep_alive(true);
         let graceful = GracefulShutdown::new();
+        let connections = Arc::new(Semaphore::new(self.max_connections));
         tokio::pin!(shutdown);
         tracing::info!("WebServer started.");
         loop {
@@ -90,6 +105,10 @@ impl WebServer {
                     }
                 },
             };
+            let Ok(permit) = connections.clone().try_acquire_owned() else {
+                tracing::debug!("Rejected connection: too many open connections");
+                continue;
+            };
             let _ = stream.set_nodelay(true);
             let svc = router.clone().map_request(move |mut req: http::Request<Incoming>| {
                 if peer_addr {
@@ -102,6 +121,7 @@ impl WebServer {
                 if let Err(e) = conn.await {
                     tracing::debug!("Exception in HttpConnection: {e}");
                 }
+                drop(permit);
             });
         }
         drop(self.listener);

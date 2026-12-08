@@ -1,4 +1,4 @@
-//! `settings.json` byte parity with Java BlueMap 5.29 for every fixture under `work/bluemap/<fixture>`
+//! `settings.json` byte parity with Java BlueMap 5.30 for every fixture under `work/bluemap/<fixture>`
 //! (configs in `config/`, outputs in `web/`). Configs are read with a throwaway flat-HOCON reader.
 
 use std::collections::HashMap;

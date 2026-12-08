@@ -183,13 +183,21 @@ impl Served {
 
     /// With a blocking pool of `threads` (tokio's default is 512).
     pub fn start_with_blocking_threads(app: WebApp, threads: usize) -> Self {
+        Self::spawn(app, threads, 5000)
+    }
+
+    pub fn start_with_max_connections(app: WebApp, connections: usize) -> Self {
+        Self::spawn(app, 512, connections)
+    }
+
+    fn spawn(app: WebApp, threads: usize, connections: usize) -> Self {
         let (addr_tx, addr_rx) = std::sync::mpsc::channel();
         let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let thread = std::thread::spawn(move || {
             let rt =
                 tokio::runtime::Builder::new_multi_thread().max_blocking_threads(threads).enable_all().build().unwrap();
             rt.block_on(async move {
-                let server = WebServer::bind("127.0.0.1", 0).await.unwrap();
+                let server = WebServer::bind("127.0.0.1", 0).await.unwrap().with_max_connections(connections);
                 addr_tx.send(server.local_addr()).unwrap();
                 server
                     .serve(app, async {

@@ -55,6 +55,8 @@ fn bundled_bluemap_defaults_load() {
     assert!(r.add_defaults_json(json).unwrap() > 1000);
     let door = r.get(r.default_state("minecraft:acacia_door"));
     assert_eq!(&*door.key, "minecraft:acacia_door[facing=north,half=lower,hinge=left,open=false,powered=false]");
+    let jukebox = r.get(r.default_state("minecraft:jukebox"));
+    assert_eq!(&*jukebox.key, "minecraft:jukebox[has_record=false,playlist_mode=false]", "BlueMap 5.30 (26.4)");
 }
 
 #[test]

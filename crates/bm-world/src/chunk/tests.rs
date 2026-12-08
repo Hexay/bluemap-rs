@@ -1,6 +1,7 @@
 use bm_nbt::Writer;
 
 use super::*;
+use crate::registry::BiomeId;
 
 fn pack(values: &[u32], bits: u32) -> Vec<u64> {
     let per_long = (64 / bits) as usize;
@@ -256,3 +257,6 @@ fn pre_flattening_chunks_are_unsupported() {
     w.int("DataVersion", 2586);
     assert!(matches!(f.parse(&w.finish()), Err(Error::Corrupt(_))), "legacy chunk without Level");
 }
+
+#[path = "tests_26_4.rs"]
+mod v26_4;

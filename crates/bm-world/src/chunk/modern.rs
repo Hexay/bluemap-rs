@@ -1,5 +1,5 @@
 //! 1.18+ chunks (DataVersion ≥ 2844, BlueMap's `Chunk_1_18`): flat root, `sections[].block_states` and per-section
-//! biomes, padded index arrays.
+//! biomes, padded index arrays. 26.4+ (≥ 5116, `Chunk_26_4`): `Status` → `status`, biomes per block, not per 4³ cell.
 
 use bm_nbt::{BeArray, Compound, List, Tag};
 
@@ -10,13 +10,17 @@ use crate::packed::{Padded, ceil_log2};
 use crate::registry::StateId;
 
 pub const MIN_DATA_VERSION: i32 = 2844;
+pub const V26_4: i32 = 5116;
 
 pub fn parse(root: Compound, data_version: i32, ctx: &ChunkContext) -> Result<Chunk> {
+    let v26_4 = data_version >= V26_4;
+    // BlueMap reads exactly one spelling per version: a 26.4 chunk with `Status` counts as ungenerated
+    let status_key: &[u8] = if v26_4 { b"status" } else { b"Status" };
     let (mut status, mut inhabited_time) = ("minecraft:empty", 0);
     let (mut heightmaps, mut sections, mut block_entities) = (None, None, None);
     for (name, tag) in root.entries() {
         match name {
-            b"Status" => status = tag.as_str().unwrap_or(status),
+            n if n == status_key => status = tag.as_str().unwrap_or(status),
             b"InhabitedTime" => inhabited_time = tag.as_i64().unwrap_or(0),
             b"Heightmaps" => heightmaps = tag.as_compound(),
             b"sections" => sections = tag.as_list(),
@@ -33,7 +37,7 @@ pub fn parse(root: Compound, data_version: i32, ctx: &ChunkContext) -> Result<Ch
             .holds(data.len(), 256)
             .then(|| Box::new(std::array::from_fn(|i| (packed.get_with(|l| data.get(l), i) as i32 + dim.min_y) as i16)))
     };
-    let sections = build_from(sections, raw_section, ctx);
+    let sections = build_from(sections, |c| raw_section(c, v26_4), ctx);
     Ok(Chunk {
         data_version,
         generated: status != "empty",
@@ -50,7 +54,7 @@ pub fn parse(root: Compound, data_version: i32, ctx: &ChunkContext) -> Result<Ch
     })
 }
 
-fn raw_section(c: Compound) -> Option<RawSection> {
+fn raw_section(c: Compound, biomes_per_block: bool) -> Option<RawSection> {
     let (mut y, mut block_states, mut biomes, mut block_light, mut sky_light) = (None, None, None, None, None);
     for (name, tag) in c.entries() {
         match name {
@@ -64,7 +68,17 @@ fn raw_section(c: Compound) -> Option<RawSection> {
     }
     let (palette, data) = palette_and_data(block_states);
     let (biome_palette, biome_data) = palette_and_data(biomes);
-    Some(RawSection { y: y? as i32, palette, data, spanning: false, biome_palette, biome_data, block_light, sky_light })
+    Some(RawSection {
+        y: y? as i32,
+        palette,
+        data,
+        spanning: false,
+        biome_palette,
+        biome_data,
+        biomes_per_block,
+        block_light,
+        sky_light,
+    })
 }
 
 /// `palette` and `data` of a paletted container.

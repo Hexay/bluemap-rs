@@ -30,6 +30,7 @@ mod map_data;
 mod map_handler;
 mod paths;
 mod registry;
+mod request_check;
 mod response;
 mod server;
 mod slots;
