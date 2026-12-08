@@ -1,6 +1,6 @@
-//! Request-target handling the way BlueMap's `HttpRequestInputStream`/`HttpRequest` see it: `URI.getPath()`
-//! (percent-decoded), the query parsed into a `LinkedHashMap` and re-encoded with `URLEncoder`, and webroot path
-//! resolution with `Path.resolve` + `normalize` + `startsWith` semantics, hardened for Windows names.
+//! Request-target handling the way BlueMap's `HttpRequest` sees it: routing on the raw path with its leading slashes
+//! collapsed, handlers on `URI.getPath()` (percent-decoded), and webroot path resolution with `Path.resolve` +
+//! `normalize` + `startsWith` semantics, hardened for Windows names.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -12,40 +12,20 @@ pub fn decode_path(raw: &str) -> Cow<'_, str> {
     percent_decode_str(raw).decode_utf8_lossy()
 }
 
-/// `HttpRequest.setRawQueryString` then `getRawQueryString`: what BlueMap logs and puts into redirects.
-pub fn java_query_string(raw: Option<&str>) -> String {
-    let mut params: Vec<(String, String)> = Vec::new();
-    for param in raw.unwrap_or("").split('&').filter(|p| !p.is_empty()) {
-        let (k, v) = param.split_once('=').unwrap_or((param, ""));
-        let (k, v) = (url_decode(k), url_decode(v));
-        match params.iter_mut().find(|(pk, _)| *pk == k) {
-            Some(slot) => slot.1 = v,
-            None => params.push((k, v)),
-        }
-    }
-    params
-        .iter()
-        .map(|(k, v)| if v.is_empty() { k.clone() } else { format!("{}={}", url_encode(k), url_encode(v)) })
-        .collect::<Vec<_>>()
-        .join("&")
+/// `HttpRequest.collapseLeadingSlashes`: `//a//b` → `/a//b`.
+pub fn collapse_leading_slashes(raw: &str) -> &str {
+    let slashes = raw.len() - raw.trim_start_matches('/').len();
+    &raw[slashes.saturating_sub(1)..]
 }
 
-/// `URLDecoder.decode(s, UTF_8)`, lenient where Java throws.
-fn url_decode(s: &str) -> String {
-    percent_decode_str(&s.replace('+', " ")).decode_utf8_lossy().into_owned()
-}
-
-/// `URLEncoder.encode(s, UTF_8)`.
-fn url_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for &b in s.as_bytes() {
-        match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'*' | b'_' => out.push(b as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
+/// `RoutingRequestHandler.mount("/maps/<id>")`: the rest of `raw` below that prefix, `/` for the prefix itself.
+pub fn mount_remainder<'a>(raw: &'a str, id: &str) -> Option<&'a str> {
+    let rest = raw.strip_prefix("/maps/")?.strip_prefix(id)?;
+    match rest {
+        "" => Some("/"),
+        rest if rest.starts_with('/') => Some(collapse_leading_slashes(rest)),
+        _ => None,
     }
-    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

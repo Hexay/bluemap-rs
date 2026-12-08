@@ -72,8 +72,17 @@ fn raw_section(c: Compound, spanning: bool) -> Option<RawSection> {
             _ => {}
         }
     }
-    let (biome_palette, biome_data) = (None, None);
-    Some(RawSection { y: y? as i32, palette, data, spanning, biome_palette, biome_data, block_light, sky_light })
+    Some(RawSection {
+        y: y? as i32,
+        palette,
+        data,
+        spanning,
+        biome_palette: None,
+        biome_data: None,
+        biomes_per_block: false,
+        block_light,
+        sky_light,
+    })
 }
 
 /// 1.13–1.14: 256 ids per block column. 1.15–1.17: 4×4×4 cells, of which BlueMap only ever reads the lowest 64

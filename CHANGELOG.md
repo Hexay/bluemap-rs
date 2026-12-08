@@ -3,6 +3,20 @@
 Versions follow `<crate version>`; the plugin and mod jars report `<BlueMap version>+rs.<crate version>`, the
 BlueMap version they replace.
 
+## Unreleased
+
+- Drop-in target is now BlueMap 5.30: its webapp (all free tile-loading slots filled at once, Polish language fix),
+  BlueMapAPI 2.8.3; jars report `5.30+rs.<crate version>`. Config templates are unchanged.
+- Minecraft 26.4 worlds: lower-case `status` and per-block biomes (DataVersion 5116+), and 26.4's default block
+  states, as 5.30.
+- Hires: liquid faces sit 0.001 blocks inside the block, so water no longer z-fights with waterlogged blocks (5.30
+  #892). Tiles change only where water is drawn; re-render to see it, as with Java.
+- Webserver, as 5.30: request heads over 32 KiB get 431; malformed request targets, methods and `Content-Length` get
+  400; transfer codings other than `chunked` get 501; at most 5000 open connections; idle connections close after
+  60 s; paths keep their raw form for routing, redirects and the access log, and repeated leading slashes are
+  collapsed. Kept stricter than 5.30: request bodies are capped at 64 KiB (5.30: 1 MiB; no route reads a body).
+- Webapp: terrain far below y=0 or above build height renders when zoomed out (BlueMap#805, docs/26).
+
 ## 0.3.2 — 2026-11-01
 
 - `optimized` storage, browser: a reload checks all cached tiles against one version list instead of one request per

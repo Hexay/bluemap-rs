@@ -1,5 +1,6 @@
-//! The request pipeline: `LoggingRequestHandler` → `BlueMapResponseModifier` → `RoutingRequestHandler`
-//! (`maps/<id>/(.*)` per map from the [`MapRegistry`], else the webroot).
+//! The request pipeline: `HttpRequestInputStream`'s rejections, then `LoggingRequestHandler` →
+//! `BlueMapResponseModifier` → `RoutingRequestHandler` (`/maps/<id>` mounted per map from the [`MapRegistry`], the
+//! webroot at `/`).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -13,26 +14,22 @@ use http::request::Parts;
 use http::{HeaderValue, Response, StatusCode, Version};
 use tokio_util::sync::CancellationToken;
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
 use bm_config::{IpCidr, ServerUnpack};
 
-use crate::WebError;
-use crate::access_log::{AccessLog, FileSink, LogSink, RequestInfo, StdoutSink};
+use crate::access_log::{AccessLog, FileSink, LogSink, RequestInfo, StdoutSink, forwarded_for};
 use crate::client_script::Scripts;
 use crate::map_data::ServerUnpackPolicy;
 use crate::map_handler::{self, MapRoute, Serving};
-use crate::paths::{decode_path, java_query_string};
+use crate::paths::{collapse_leading_slashes, mount_remainder};
 use crate::registry::MapRegistry;
 use crate::response::{ExtraHeaders, finish, status_message};
 use crate::slots::Slots;
 use crate::static_files::StaticFiles;
-use crate::transcode;
 use crate::webapp::WEBAPP_VERSION;
+use crate::{WebError, request_check, transcode};
 
-/// Requests never need a body; anything bigger is refused before it is read (#828).
-const MAX_BODY: usize = 64 * 1024;
 /// Upper bound for producing response headers (storage reads, transcoding); SSE bodies are not affected.
 const HANDLER_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -191,21 +188,14 @@ impl WebApp {
             .fallback(dispatch)
             .with_state(Arc::new(self))
             .layer(TimeoutLayer::with_status_code(StatusCode::SERVICE_UNAVAILABLE, HANDLER_TIMEOUT))
-            .layer(RequestBodyLimitLayer::new(MAX_BODY))
             .layer(CatchPanicLayer::new())
     }
 
-    async fn route(&self, req: &Parts, route_path: &str, query: &str) -> Response<Body> {
+    /// `raw`: the raw path, leading slashes collapsed. Map mounts take precedence over the webroot mounted at `/`.
+    async fn route(&self, req: &Parts, raw: &str, query: &str) -> Response<Body> {
         let maps = self.maps.snapshot();
         for (id, map) in maps.iter() {
-            let rest = route_path
-                .strip_prefix("maps/")
-                .and_then(|r| r.strip_prefix(id.as_str()))
-                .and_then(|r| r.strip_prefix('/'));
-            // Java's `(.*)` doesn't cross line terminators, so such paths fall through to the webroot
-            if let Some(rest) = rest.filter(|r| !r.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])) {
-                let rest = rest.strip_prefix('/').unwrap_or(rest);
-                let rest = if rest.is_empty() { "/" } else { rest };
+            if let Some(rest) = mount_remainder(raw, id) {
                 let peer = req.extensions.get::<PeerAddr>().map(|p| p.0.ip());
                 return map_handler::handle(map, rest, &req.method, &req.headers, peer, &self.serving, &self.shutdown)
                     .await;
@@ -213,38 +203,30 @@ impl WebApp {
         }
         let packs = maps.iter().any(|(_, map)| map.storage.packs_hires());
         let scripts = Scripts::for_site(self.serving.client_unpack, packs);
-        self.statics.handle(&req.method, route_path, query, &req.headers, scripts).await
+        self.statics.handle(&req.method, raw, query, &req.headers, scripts).await
     }
 }
 
 async fn dispatch(State(app): State<Arc<WebApp>>, req: Request) -> Response<Body> {
-    // the body is never read; dropping it lets hyper discard it (bounded by the body limit layer)
+    // the body is never read; dropping it lets hyper discard it (its size checked by `rejection`)
     let (req, _) = req.into_parts();
-    let path = decode_path(req.uri.path());
-    let query = java_query_string(req.uri.query());
-    let route_path = path.strip_prefix('/').unwrap_or(&path);
-    let route_path = if route_path.is_empty() { "/" } else { route_path };
-    let mut res = app.route(&req, route_path, &query).await;
+    if let Some(status) = request_check::rejection(&req) {
+        return request_check::reject(status);
+    }
+    let raw = collapse_leading_slashes(req.uri.path());
+    let query = req.uri.query().unwrap_or("");
+    let mut res = app.route(&req, raw, query).await;
     finish(&mut res, &app.server, &app.extra);
     if app.log.is_enabled() {
         let status = res.status();
-        app.log.log(&request_info(&req, &path, &query), status.as_u16(), status_message(status));
+        app.log.log(&request_info(&req, raw, query), status.as_u16(), status_message(status));
     }
     res
 }
 
 fn request_info<'a>(req: &'a Parts, path: &'a str, query: &'a str) -> RequestInfo<'a> {
     let source = req.extensions.get::<PeerAddr>().map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |p| p.0.ip());
-    // Java keeps only the last header of a name and logs its first comma-separated value
-    let forwarded_for = req
-        .headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .next_back()
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
+    let forwarded_for = forwarded_for(&req.headers);
     let version = match req.version {
         Version::HTTP_09 => "HTTP/0.9",
         Version::HTTP_10 => "HTTP/1.0",

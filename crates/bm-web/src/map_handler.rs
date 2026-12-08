@@ -1,4 +1,5 @@
-//! `maps/<id>/…`: `MapRequestHandler` (live routes) in front of `MapStorageRequestHandler` (tiles and items).
+//! `/maps/<id>…`: `MapRequestHandler` (live routes, exact raw paths) in front of `MapStorageRequestHandler` (tiles and
+//! items, on the decoded path).
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use crate::client_key::ClientKey;
 use crate::encoding::Accepted;
 use crate::live::{LiveBody, LiveMap};
 use crate::map_data::{self, Reply, ServerUnpackPolicy, Target};
+use crate::paths::decode_path;
 use crate::response::{empty, header_static};
 use crate::validators::IfNoneMatch;
 use crate::{client_unpack, content_type, tile_versions};
@@ -37,9 +39,10 @@ const NO_STORE: [&str; 4] = ["Cache-Control", "Cloudflare-CDN-Cache-Control", "C
 const NOT_ACCEPTABLE: &str = "406 Not Acceptable: this map's tiles are only sent to the bluemap-rs webapp (its \
                               index.html loads the script that unpacks them), see server-unpack in webserver.conf\n";
 
+/// `raw`: the raw path below the map's mount (`/` for the mount itself), leading slashes collapsed.
 pub(crate) async fn handle(
     route: &MapRoute,
-    path: &str,
+    raw: &str,
     method: &Method,
     headers: &HeaderMap,
     peer: Option<IpAddr>,
@@ -47,21 +50,22 @@ pub(crate) async fn handle(
     shutdown: &CancellationToken,
 ) -> Response<Body> {
     if let Some(live) = &route.live {
-        match path {
-            "live/players.json" if let Some(body) = live.players() => {
+        match raw {
+            "/live/players.json" if let Some(body) = live.players() => {
                 return live_json(body, method, headers, serving.etags);
             }
-            "live/markers.json" if let Some(body) = live.markers() => {
+            "/live/markers.json" if let Some(body) = live.markers() => {
                 return live_json(body, method, headers, serving.etags);
             }
-            "live/sse" if live.sse_enabled() => return sse(live, shutdown.clone()),
+            "/live/sse" if live.sse_enabled() => return sse(live, shutdown.clone()),
             _ => {}
         }
     }
-    if let Some(specs) = path.strip_prefix("tile-versions/") {
+    let path = decode_path(raw);
+    if let Some(specs) = path.strip_prefix("/tile-versions/") {
         return tile_versions(route, specs, serving).await;
     }
-    storage(route, path, method, headers, peer, serving).await
+    storage(route, &path, method, headers, peer, serving).await
 }
 
 /// Only for the client script: a map without it answers as if the route did not exist.

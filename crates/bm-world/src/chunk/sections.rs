@@ -1,11 +1,12 @@
 //! Sections decoded into flat per-chunk [`Arrays`]: a chunk's block indices, palettes, light and biome cells each
 //! sit in one allocation sized before decoding, instead of several boxes per section (docs/23).
 
-use bm_nbt::{BeArray, Compound, List, Tag};
+use bm_nbt::{BeArray, Compound, List};
 
+use super::biomes::{BiomeSink, section_biomes};
 use super::modern::palette_state;
-use super::{Blocks, ChunkContext, Light, Section, SectionBiomes};
-use crate::packed::{Padded, ceil_log2, padded_block_bits, spanning_get};
+use super::{Blocks, ChunkContext, Light, Section};
+use crate::packed::{Padded, padded_block_bits, spanning_get};
 use crate::registry::{BiomeId, StateId};
 
 /// A section as a format's reader found it, still pointing into the NBT.
@@ -17,6 +18,8 @@ pub(super) struct RawSection<'a> {
     pub spanning: bool,
     pub biome_palette: Option<List<'a>>,
     pub biome_data: Option<BeArray<'a, 8>>,
+    /// 26.4+: `biome_data` holds 4096 per-block indices instead of 64 cells.
+    pub biomes_per_block: bool,
     pub block_light: Option<RawLight<'a>>,
     pub sky_light: Option<RawLight<'a>>,
 }
@@ -31,10 +34,12 @@ pub(super) enum RawLight<'a> {
 /// The chunk-wide storage sections index into.
 #[derive(Default)]
 pub(super) struct Arrays {
+    /// Block-state and (26.4+) biome index longs.
     pub words: Box<[u64]>,
     pub palettes: Box<[StateId]>,
     pub light: Box<[[u8; 2048]]>,
     pub biomes: Box<[[BiomeId; 64]]>,
+    pub biome_palettes: Box<[BiomeId]>,
 }
 
 /// A range of one of the [`Arrays`].
@@ -67,19 +72,16 @@ impl RawSection<'_> {
     }
 
     fn word_count(&self) -> usize {
-        match self.data {
+        let blocks = match self.data {
             Some(data) if self.palette_len() >= 2 && self.spanning => 4096usize.div_ceil(64 / spanning_bits(data)),
             Some(data) if self.palette_len() >= 2 => data.len(),
             _ => 0,
-        }
+        };
+        blocks + self.biome_block_sizes().1
     }
 
     fn nibble_arrays(&self) -> usize {
         [self.block_light, self.sky_light].iter().filter(|l| matches!(l, Some(RawLight::Nibbles(_)))).count()
-    }
-
-    fn has_biome_cells(&self) -> bool {
-        self.biome_palette.is_some_and(|l| l.len() >= 2) && self.biome_data.is_some()
     }
 }
 
@@ -88,7 +90,11 @@ impl Span {
         &items[self.start as usize..][..self.len as usize]
     }
 
-    fn since<T>(start: usize, items: &[T]) -> Self {
+    pub fn len(self) -> usize {
+        self.len as usize
+    }
+
+    pub fn since<T>(start: usize, items: &[T]) -> Self {
         Self { start: start as u32, len: (items.len() - start) as u32 }
     }
 }
@@ -111,11 +117,16 @@ fn build(raw: &[RawSection], ctx: &ChunkContext) -> Sections {
     let mut words = Vec::with_capacity(raw.iter().map(RawSection::word_count).sum());
     let mut palettes = Vec::with_capacity(raw.iter().map(RawSection::palette_len).sum());
     let mut light = Vec::with_capacity(raw.iter().map(RawSection::nibble_arrays).sum());
-    let mut cells = Vec::with_capacity(raw.iter().filter(|r| r.has_biome_cells()).count());
+    let mut cells = Vec::with_capacity(raw.iter().map(RawSection::biome_cells).sum());
+    let mut biome_palettes = Vec::with_capacity(raw.iter().map(|r| r.biome_block_sizes().0).sum());
     let mut sections: Vec<Option<Section>> = (min..=max).map(|_| None).collect();
     for r in raw {
         let blocks = blocks(r, ctx, &mut palettes, &mut words);
-        let biomes = biomes(r, ctx, &mut cells);
+        let biomes = section_biomes(
+            r,
+            ctx,
+            &mut BiomeSink { cells: &mut cells, palettes: &mut biome_palettes, words: &mut words },
+        );
         let mut light_of = |l: Option<RawLight>| {
             l.map(|l| match l {
                 RawLight::Uniform(v) => Light::Uniform(v),
@@ -133,6 +144,7 @@ fn build(raw: &[RawSection], ctx: &ChunkContext) -> Sections {
         palettes: palettes.into_boxed_slice(),
         light: light.into_boxed_slice(),
         biomes: cells.into_boxed_slice(),
+        biome_palettes: biome_palettes.into_boxed_slice(),
     };
     Sections { min, sections, arrays }
 }
@@ -174,34 +186,4 @@ fn respan_into(data: BeArray<8>, words: &mut Vec<u64>) -> Padded {
         packed[i / per_long] |= (spanning_get(|l| data.get(l), bits as u32, i) as u64) << (i % per_long * bits);
     }
     Padded::new(bits as u8)
-}
-
-fn biomes(r: &RawSection, ctx: &ChunkContext, cells: &mut Vec<[BiomeId; 64]>) -> SectionBiomes {
-    let Some(list) = r.biome_palette else { return SectionBiomes::Single(BiomeId::DEFAULT) };
-    let resolve = |t: Tag| t.as_str().map_or(BiomeId::DEFAULT, |n| ctx.biomes.intern(n));
-    let mut small = [BiomeId::DEFAULT; 64];
-    let big: Vec<BiomeId>;
-    // 64 cells index at most 64 entries of a valid palette; only corrupt ones are longer
-    let palette: &[BiomeId] = if list.len() <= 64 {
-        let mut n = 0;
-        for t in list.iter() {
-            small[n] = resolve(t);
-            n += 1;
-        }
-        &small[..n]
-    } else {
-        big = list.iter().map(resolve).collect();
-        &big
-    };
-    match (palette.len(), r.biome_data) {
-        (0, _) => SectionBiomes::Single(BiomeId::DEFAULT),
-        (1, _) | (_, None) => SectionBiomes::Single(palette[0]),
-        (n, Some(data)) => {
-            let indices = Padded::new(ceil_log2(n).max(1) as u8);
-            cells.push(std::array::from_fn(|i| {
-                palette.get(indices.get_with(|l| data.get(l), i) as usize).copied().unwrap_or(BiomeId::DEFAULT)
-            }));
-            SectionBiomes::Cells(cells.len() as u32 - 1)
-        }
-    }
 }

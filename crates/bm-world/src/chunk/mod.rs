@@ -1,6 +1,7 @@
 //! A decoded chunk: blocks, biomes and light as dense ids per section. Coordinates passed to accessors are block
 //! coordinates; only their low 4 bits are used for x and z.
 
+mod biomes;
 mod legacy;
 mod legacy_biomes;
 mod modern;
@@ -11,8 +12,9 @@ pub use palette::PaletteCache;
 
 use crate::dimension::DimensionType;
 use crate::packed::Padded;
-use crate::registry::{BiomeId, Biomes, BlockStates, StateId};
+use crate::registry::{Biomes, BlockStates, StateId};
 use crate::{Error, Result};
+use biomes::{LegacyBiomes, SectionBiomes};
 use sections::{Arrays, Span};
 
 /// Everything a chunk needs from outside to decode.
@@ -56,19 +58,6 @@ struct Section {
 enum Blocks {
     Single(StateId),
     Paletted { palette: Span, words: Span, indices: Padded },
-}
-
-enum SectionBiomes {
-    Single(BiomeId),
-    /// 4×4×4 cells, index `(y/4)*16 + (z/4)*4 + x/4`.
-    Cells(u32),
-}
-
-enum LegacyBiomes {
-    /// 1.13–1.14: one id per block column, index `z*16 + x`.
-    Columns(Box<[BiomeId; 256]>),
-    /// 1.15–1.17 as BlueMap reads them: 64 cells repeated every 16 blocks of height.
-    Cells(Box<[BiomeId; 64]>),
 }
 
 enum Light {
@@ -116,24 +105,6 @@ impl Chunk {
                 palette.of(&self.arrays.palettes).get(p as usize).copied().unwrap_or(StateId::MISSING)
             }
         })
-    }
-
-    pub fn biome(&self, x: i32, y: i32, z: i32) -> BiomeId {
-        let cell = ((y & 12) << 2 | z & 12 | (x & 12) >> 2) as usize;
-        match &self.legacy_biomes {
-            Some(LegacyBiomes::Columns(ids)) => return ids[column_index(x, z)],
-            Some(LegacyBiomes::Cells(cells)) => return cells[cell],
-            None => {}
-        }
-        self.section(y).map_or(BiomeId::DEFAULT, |s| match s.biomes {
-            SectionBiomes::Single(b) => b,
-            SectionBiomes::Cells(k) => self.arrays.biomes[k as usize][cell],
-        })
-    }
-
-    /// Whether [`Chunk::biome`] is constant over every aligned 4×4×4 cell: all formats but 1.13–1.14's per-column ids.
-    pub fn biome_cells(&self) -> bool {
-        !matches!(self.legacy_biomes, Some(LegacyBiomes::Columns(_)))
     }
 
     /// `(sky, block)` light, with BlueMap's fallbacks: open sky without light data, dark below the lowest section.

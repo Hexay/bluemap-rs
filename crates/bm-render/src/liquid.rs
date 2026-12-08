@@ -14,6 +14,7 @@ use crate::relative::Offset;
 use crate::states::{StateInfo, VariantInfo};
 
 const BLOCK_SCALE: f32 = 1.0 / 16.0;
+const FACE_INSET: f32 = 0.016;
 
 pub(crate) fn render(
     ctx: &Ctx,
@@ -190,8 +191,12 @@ impl Liquid<'_, '_, '_> {
             blocklight: i32::from(block_light),
             material,
         };
+        let start = out.faces();
         out.push_face(&tri(0, 1, 2));
         out.push_face(&tri(0, 2, 3));
+        // 5.30 (#892): inset against z-fighting with waterlogged blocks; 0 × -inset adds -0.0, a no-op, as in Java
+        let [x, y, z] = [dx, dy, dz].map(|d| d as f32 * -FACE_INSET);
+        out.translate_from(start, x, y, z);
         Ok(true)
     }
 

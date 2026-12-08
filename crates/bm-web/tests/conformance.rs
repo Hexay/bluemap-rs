@@ -9,7 +9,8 @@
 //!   real `Content-Length` (download progress in the webapp) and none on 204/304, as HTTP requires.
 //! - `ETag`/`Vary` on map data, where Java sends neither (no revalidation, docs/11): ours are only compared where
 //!   Java sends the header too, e.g. its static-file ETag.
-//! - requests Java can't parse (it drops the connection) get a 400 from hyper.
+//! - heads only hyper refuses (over 100 headers, non-HTTP/1.x versions, NUL in a value) and a declared body over
+//!   64 KiB, which Java reads up to 1 MiB (request_check.rs).
 
 mod common;
 
@@ -163,9 +164,25 @@ fn requests(web: &Path, port: u16) -> Vec<Probe> {
         "/assets?x=1%202",
         "/index.html::$DATA",
         "/assets/../index.html",
+        "//index.html",
+        "//assets?x=a%20b",
+        "/assets?",
+        "/assets%2F",
+        "/index.html?a=[1]&b",
+        "/maps/vanilla//settings.json",
+        "/maps/vanill%61/settings.json",
+        "/maps//vanilla/settings.json",
+        "/a|b",
+        "/%zz",
+        "/index.html?a^b",
+        "/x%0Ay",
     ] {
         add("GET", t, vec![]);
     }
+    add("M-SEARCH", "/", vec![]);
+    add("POST", "/", vec![("Content-Length", "100000000".into())]);
+    add("POST", "/", vec![("Content-Length", "0000000000000000000".into())]);
+    add("POST", "/", vec![("Transfer-Encoding", "gzip, chunked".into())]);
     add("GET", &format!("http://127.0.0.1:{port}/index.html"), vec![]);
     add("HEAD", "/index.html", vec![]);
     add("POST", "/index.html", vec![("Content-Length", "0".into())]);

@@ -23,7 +23,7 @@ decisions); subsystem research is `docs/01`–`09`, later docs are numbered by t
 - `bm-storage` — file and SQL (sqlx) storage; `format: compat|optimized` (rules in `format.rs`, bundles in
   `optimized/bundle`); `bluemap --convert-storage <id> --to <format>`
 - `bm-config` — HOCON parser (Configurate-compatible), typed configs, template generation
-- `bm-web` — axum server: embedded BlueMap 5.29 webapp, map routes, live JSON + SSE; packed tiles for browsers running
+- `bm-web` — axum server: embedded BlueMap 5.30 webapp, map routes, live JSON + SSE; packed tiles for browsers running
   `client/unpack.js`, `server-unpack` for the rest (docs/18); `client/height.js` on every site: terrain far from y=0
   (BlueMap#805, docs/26; repro `bm-golden shift-y` + `tools/webperf/height_check.mjs`, `lowres_check.mjs`)
 - `bm-wasm` — the BMQ3 unpacker behind that script; build checked in as `crates/bm-web/client/unpack.wasm`
@@ -32,8 +32,8 @@ decisions); subsystem research is `docs/01`–`09`, later docs are numbered by t
   (`src/plugin/`, spec `commands.json`); musl: tuned mimalloc (`alloc.rs`), own `memset` (`memfns.rs`, docs/23)
 - `bm-ipc` — shim↔core wire protocol; crate docs are the canonical spec
 - `bm-golden` — test oracle: PRBM parser, `diff-render`, `compare-webroots`
-- `platforms/` — Gradle (JDK 25): `common` shim (Java 21, BlueMapAPI 2.8.2 proxy), `paper`, `fabric` (docs/16),
-  `docker`; jars bundle cores from `platforms/natives/<target>/`, version `5.29+rs.<crate>`
+- `platforms/` — Gradle (JDK 25): `common` shim (Java 21, BlueMapAPI 2.8.3 proxy), `paper`, `fabric` (docs/16),
+  `docker`; jars bundle cores from `platforms/natives/<target>/`, version `5.30+rs.<crate>`
 - Beyond parity (pauses, `memory-limit`, container auto-limit, MSPT): docs/15, `crates/bm-cli/src/throttle/`
 
 ## Commands
@@ -47,7 +47,7 @@ decisions); subsystem research is `docs/01`–`09`, later docs are numbered by t
   --sync -- python3 tools/gates.py [gate …]`
 - Oracles: `cargo test -p bm-render --release`; `-p bm-map -- --ignored`;
   `-p bm-storage --release --test oracle_optimized -- --ignored`; `-p bm-web --test conformance -- --ignored`
-- Golden renders (Java 5.29, MC 26.3): `py -3 tools/render_golden.py [fx…]` → `work/bluemap/<fx>/web`; diff:
+- Golden renders (Java 5.30, MC 26.3): `py -3 tools/render_golden.py [fx…]` → `work/bluemap/<fx>/web`; diff:
   `cargo run -p bm-golden -- diff-render <golden> <candidate>`; re-render with ours: `-p bm-render --example render_map`
 - Acceptance vs Java: `tools/accept.py` (`--watch <fx>` for `-u`), `accept_optimized.py`, `accept_versions.py [mc…]`,
   `accept_sql.py` (DBs: `tools/dbs.py start|stop|status`; remote tests need `BM_TEST_MYSQL_URL`/`BM_TEST_POSTGRES_URL`)

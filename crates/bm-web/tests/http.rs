@@ -72,7 +72,7 @@ fn static_files_disk_wins_over_embedded() {
     assert_eq!(get(a, "/settings.json", &[]).body, b"{\"maps\":[\"world\"]}");
 
     let redirect = get(a, "/assets?x=1%202", &[]);
-    assert_eq!((redirect.status, redirect.header("location")), (303, Some("/assets/?x=1+2")));
+    assert_eq!((redirect.status, redirect.header("location")), (303, Some("/assets/?x=1%202")));
     assert_eq!(get(a, "/lang", &[]).header("location"), Some("/lang/"), "embedded-only dir redirects");
     assert_eq!(get(a, "/sql.php", &[]).status, 403);
     assert_eq!(get(a, "/missing.js", &[]).status, 404);
@@ -227,8 +227,8 @@ fn access_log_uses_java_format() {
     get(a, "/index.html?a=b%20c&d", &[("X-Forwarded-For", "1.2.3.4, 5.6.7.8")]);
     get(a, "/x%20y", &[]);
     let lines = f.log.0.lock().unwrap().clone();
-    assert_eq!(lines[0], (Level::Info, r#"127.0.0.1 1.2.3.4 "GET /index.html?a=b+c&d HTTP/1.1" 200 OK"#.into()));
-    assert_eq!(lines[1], (Level::Info, r#"127.0.0.1 127.0.0.1 "GET /x y? HTTP/1.1" 404 Not Found"#.into()));
+    assert_eq!(lines[0], (Level::Info, r#"127.0.0.1 1.2.3.4 "GET /index.html?a=b%20c&d HTTP/1.1" 200 OK"#.into()));
+    assert_eq!(lines[1], (Level::Info, r#"127.0.0.1 127.0.0.1 "GET /x%20y HTTP/1.1" 404 Not Found"#.into()));
 }
 
 #[test]

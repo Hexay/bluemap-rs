@@ -39,9 +39,10 @@ impl ExtraHeaders {
     }
 }
 
-/// Java's `HttpStatusCode` message, which differs from the IANA reason phrase for 505.
+/// Java's `HttpStatusCode` message, which differs from the `http` crate's reason phrase for 413 and 505.
 pub(crate) fn status_message(status: StatusCode) -> &'static str {
     match status {
+        StatusCode::PAYLOAD_TOO_LARGE => "Content Too Large",
         StatusCode::HTTP_VERSION_NOT_SUPPORTED => "HTTP Version not supported",
         _ => status.canonical_reason().unwrap_or(""),
     }

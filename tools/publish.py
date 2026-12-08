@@ -39,7 +39,7 @@ class Shim:
     dependencies: tuple[dict, ...] = ()
 
 
-# game versions as upstream 5.29 lists them (its implementations/{paper,fabric}/build.gradle.kts)
+# game versions as upstream 5.30 lists them (its implementations/{paper,fabric}/build.gradle.kts)
 PAPER = Shim("paper", "Paper", ("paper", "folia", "purpur"), ("26.1.1", "26.1.2", "26.2", "26.3"))
 FABRIC = Shim("fabric", "Fabric", ("fabric",), ("26.1", "26.1.1", "26.1.2", "26.2", "26.3"),
               ({"project_id": FABRIC_API_PROJECT, "version_id": None, "file_name": None,
