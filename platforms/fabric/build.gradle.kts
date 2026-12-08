@@ -7,7 +7,7 @@ plugins {
 val minecraftVersion = "26.1"
 val fabricLoaderVersion = "0.18.4"
 val fabricApiVersion = "0.144.0+26.1"
-val permissionsApi = "me.lucko:fabric-permissions-api:0.7.0"
+val permissionsApi = "me.lucko:fabric-permissions-api:0.7.2"
 val flowMath = "com.flowpowered:flow-math:1.0.3"
 
 repositories {
