@@ -9,6 +9,7 @@ use bm_resources::model::Direction;
 use crate::context::{Block, Ctx};
 use crate::flags::Hidden;
 use crate::mesh::{CapacityReached, MeshExt};
+use crate::occupancy::{MAX_WORDS, run_bottom};
 use crate::relative::Offset;
 use crate::states::StateInfo;
 use crate::{ColumnMeta, liquid, resource};
@@ -23,6 +24,7 @@ pub(crate) fn render(
     columns: &mut Vec<ColumnMeta>,
 ) -> Result<(), Stop> {
     let mut block_color = Color::default();
+    let mut buried_words = [0u64; MAX_WORDS];
     let lowest = ctx.view.lowest();
     for x in min[0]..=max[0] {
         for z in min[1]..=max[1] {
@@ -52,11 +54,28 @@ pub(crate) fn render(
                 // a walk the volume's floor cuts short is `Stop::Shallow` (a check per block costs hires CPU 3%)
                 let bottom = min_y.max(lowest);
                 let mut cut = bottom > min_y;
+                let buried = top.and(ctx.view.buried(x, z, &mut buried_words));
+                // blocks above this were walked as part of a buried run
+                let mut next = max_y;
                 for y in (bottom..=max_y).rev() {
-                    if !ctx.view.inside(x, y, z) {
+                    if y > next || !ctx.view.inside(x, y, z) {
                         continue;
                     }
                     let index = top.map(|t| t - (max_y - y) as usize);
+                    if let (Some(i), Some((bits, y0))) = (index, buried)
+                        && let k = (y - y0) as usize
+                        && bits[k / 64] >> (k % 64) & 1 != 0
+                    {
+                        let low = (run_bottom(bits, k) as i32 + y0).max(bottom);
+                        let first = i - (y - low) as usize;
+                        debug_assert!((first..=i).all(|j| fully_culled(ctx, j)));
+                        // the column alpha holds over the run, so its darkest and lightest block stand for it
+                        let (lo, hi) = ctx.view.block_light_range(first, i);
+                        top_light.add(lo, &column_color);
+                        top_light.add(hi, &column_color);
+                        next = low - 1;
+                        continue;
+                    }
                     // air renders nothing and leaves the colour alone; only its light reaches the column
                     if let Some(i) = index.filter(|&i| ctx.states.flags(ctx.view.state_at(i)).is_air()) {
                         top_light.add(ctx.view.light_at(i).1, &column_color);

@@ -9,6 +9,7 @@ mod context;
 mod flags;
 mod liquid;
 mod mesh;
+mod occupancy;
 mod relative;
 mod renderer;
 mod resource;

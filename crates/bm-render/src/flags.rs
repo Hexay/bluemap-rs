@@ -11,16 +11,30 @@ impl Flags {
     const OCCLUDING: u8 = 8;
     /// Water or rendered with water: what water's `isSameLiquid` accepts.
     const WATERY: u8 = 16;
+    /// [`Hidden::Cullfaces`]: hidden once all six face neighbours cull.
+    const BURIABLE: u8 = 32;
 
-    pub fn new(air: bool, culling: bool, culling_identical: bool, occluding: bool, watery: bool) -> Self {
+    pub fn new(
+        air: bool,
+        culling: bool,
+        culling_identical: bool,
+        occluding: bool,
+        watery: bool,
+        hidden: Hidden,
+    ) -> Self {
         let bit = |set: bool, b: u8| if set { b } else { 0 };
         Self(
             bit(air, Self::AIR)
                 | bit(culling, Self::CULLING)
                 | bit(culling_identical, Self::CULLING_IDENTICAL)
                 | bit(occluding, Self::OCCLUDING)
-                | bit(watery, Self::WATERY),
+                | bit(watery, Self::WATERY)
+                | bit(matches!(hidden, Hidden::Cullfaces(_)), Self::BURIABLE),
         )
+    }
+
+    pub fn buriable(self) -> bool {
+        self.0 & Self::BURIABLE != 0
     }
 
     pub fn is_air(self) -> bool {

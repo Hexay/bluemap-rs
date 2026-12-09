@@ -2,7 +2,7 @@
 
 #[derive(Default)]
 pub(crate) struct Bounds {
-    origin: [i32; 3],
+    pub origin: [i32; 3],
     pub size: [i32; 3],
 }
 

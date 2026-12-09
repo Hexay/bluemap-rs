@@ -10,6 +10,8 @@ use bm_math::Color;
 use bm_world::{BiomeId, Chunk, ChunkArea, StateId};
 
 use crate::bounds::Bounds;
+use crate::flags::Flags;
+use crate::occupancy::{MAX_WORDS, Occupancy};
 use crate::settings::{RenderMask, RenderSettings};
 use crate::tints::UniformTints;
 
@@ -89,6 +91,8 @@ pub(crate) struct Volume {
     /// Every chunk the blends read stores biomes per 4×4×4 cell.
     biome_cells: bool,
     tints: UniformTints,
+    /// Filled only for unmasked tiles.
+    occupancy: Occupancy,
 }
 
 /// Blocks the biome blend reaches around a block.
@@ -97,7 +101,7 @@ const UNREAD: u16 = u16::MAX;
 
 impl Volume {
     /// Fills the volume for blocks x in `min[0]..=max[0]`, z in `min[1]..=max[1]` plus the border.
-    /// Above the highest block that isn't `is_air`, only up to the border: see [`View::solid_top`]. With a `floor`,
+    /// Above the highest block that isn't air, only up to the border: see [`View::solid_top`]. With a `floor`,
     /// nothing below it: see [`View::lowest`].
     pub fn fill(
         &mut self,
@@ -106,15 +110,16 @@ impl Volume {
         min: [i32; 2],
         max: [i32; 2],
         floor: Option<i32>,
-        is_air: impl Fn(StateId) -> bool,
+        flags: impl Fn(StateId) -> Flags,
     ) {
+        let is_air = |s| flags(s).is_air();
         let (x0, z0) = (min[0] - BORDER, min[1] - BORDER);
         let (x1, z1) = (max[0] + BORDER, max[1] + BORDER);
         let (mut y0, mut y1, mut top) = (i32::MAX, i32::MIN, i32::MIN);
         for (cx, cz) in ((x0 >> 4)..=(x1 >> 4)).flat_map(|cx| ((z0 >> 4)..=(z1 >> 4)).map(move |cz| (cx, cz))) {
             let (lo, hi) = area.chunk(cx, cz).map_or((0, 255), |c| (c.min_y(), c.max_y()));
             (y0, y1) = (y0.min(lo - BORDER), y1.max(hi + BORDER));
-            top = top.max(area.chunk(cx, cz).and_then(|c| c.top_y(&is_air)).unwrap_or(i32::MIN));
+            top = top.max(area.chunk(cx, cz).and_then(|c| c.top_y(is_air)).unwrap_or(i32::MIN));
         }
         let y0 = floor.map_or(y0, |f| y0.max(f));
         self.lowest = if floor.is_some() { y0 + BORDER } else { i32::MIN };
@@ -126,6 +131,7 @@ impl Volume {
         self.states.reserve(self.bounds.len());
         self.light.reserve(self.bounds.len());
         let height = (y1 - y0 + 1) as usize;
+        self.occupancy.reset(self.bounds.size[2] as usize, height);
         for x in x0..=x1 {
             for z in z0..=z1 {
                 let start = self.states.len();
@@ -137,6 +143,9 @@ impl Volume {
                     }
                 }
                 masking.edge_column(x, z, y0, &mut self.states[start..], &mut self.light[start..]);
+                if masking.unmasked() {
+                    self.occupancy.push_column(&self.states[start..], &flags);
+                }
             }
         }
         self.biome_bounds = Bounds::new([min[0] - BLEND, y0, min[1] - BLEND], [max[0] + BLEND, y1, max[1] + BLEND]);
@@ -224,6 +233,21 @@ impl<'a> View<'a> {
 
     pub fn biome(&self, x: i32, y: i32, z: i32) -> BiomeId {
         self.volume.biome(self.area, x, y, z)
+    }
+
+    /// [`Occupancy::buried`] of tile column `x, z` and the y of its bit 0; `None` for masked tiles.
+    pub fn buried<'o>(&self, x: i32, z: i32, out: &'o mut [u64; MAX_WORDS]) -> Option<(&'o [u64], i32)> {
+        if self.masking.mask.is_some() {
+            return None;
+        }
+        let [ox, oy, oz] = self.volume.bounds.origin;
+        let col = ((x - ox) * self.volume.bounds.size[2] + (z - oz)) as usize;
+        Some((self.volume.occupancy.buried(col, out)?, oy))
+    }
+
+    /// The lowest and highest block light at indices `lo..=hi`.
+    pub fn block_light_range(&self, lo: usize, hi: usize) -> (u8, u8) {
+        self.volume.light[lo..=hi].iter().fold((u8::MAX, 0), |(a, b), &[_, l]| (a.min(l), b.max(l)))
     }
 
     /// The blended tint of `state` at a block whose blend samples (±2, ±1, ±2) all lie in one biome, from `compute`

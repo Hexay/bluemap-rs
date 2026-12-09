@@ -114,7 +114,7 @@ impl HiresRenderer<'_, '_> {
         let floored = !geometry && self.settings.render_top_only && masking.unmasked();
         let mut floor = floored.then(|| surface_floor(area, min, max)).flatten();
         loop {
-            out.volume.fill(area, &masking, min, max, floor, |s| self.states.flags(s).is_air());
+            out.volume.fill(area, &masking, min, max, floor, |s| self.states.flags(s));
             let ctx = Ctx {
                 pack: self.pack,
                 states: self.states,

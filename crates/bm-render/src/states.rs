@@ -139,7 +139,14 @@ impl<'a> StateCache<'a> {
             let info = self.resolve(registry.get(StateId(id as u32)));
             let p = info.props;
             let watery = info.is_water() || info.renders_water();
-            self.flags.push(Flags::new(info.is_air(), p.culling, p.culling_identical, p.occluding, watery));
+            self.flags.push(Flags::new(
+                info.is_air(),
+                p.culling,
+                p.culling_identical,
+                p.occluding,
+                watery,
+                info.hidden,
+            ));
             self.infos.push(info);
         }
     }
