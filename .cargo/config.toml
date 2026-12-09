@@ -1,0 +1,3 @@
+[env]
+# libdeflate >= 1.27 uses <stdatomic.h>, which MSVC only allows in C11 mode (cc doesn't set it)
+CFLAGS_x86_64_pc_windows_msvc = "/std:c11"

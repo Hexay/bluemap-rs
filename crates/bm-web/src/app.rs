@@ -130,7 +130,8 @@ pub struct WebApp {
 
 impl WebApp {
     pub fn new(options: WebOptions) -> Result<Self, WebError> {
-        let server = HeaderValue::from_str(&options.server_name).map_err(|_| WebError::Header {
+        // from_bytes, as ExtraHeaders::new
+        let server = HeaderValue::from_bytes(options.server_name.as_bytes()).map_err(|_| WebError::Header {
             name: "Server".into(),
             reason: "value contains characters HTTP can't carry",
         })?;

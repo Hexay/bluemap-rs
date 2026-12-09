@@ -1,5 +1,5 @@
 use bm_storage::{Compression, Stored};
-use http::HeaderMap;
+use http::{HeaderMap, HeaderValue};
 
 use crate::access_log::{escape_control_chars, forwarded_for};
 use crate::encoding::{Accepted, Encoded, encode};
@@ -124,7 +124,7 @@ fn tile_paths_parse_like_the_java_regex() {
 
 fn accepted(v: &str) -> Accepted {
     let mut h = HeaderMap::new();
-    h.insert("accept-encoding", v.parse().unwrap());
+    h.insert("accept-encoding", HeaderValue::from_bytes(v.as_bytes()).unwrap());
     Accepted::from_headers(&h)
 }
 
