@@ -3,14 +3,17 @@
 Versions follow `<crate version>`; the plugin and mod jars report `<BlueMap version>+rs.<crate version>`, the
 BlueMap version they replace.
 
-## Unreleased
+## 0.4.0 — 2026-12-09
 
+- **Fabric: Minecraft 26.4 only**, as BlueMap 5.31 (26.1–26.3: stay on 0.3.x). Permissions go through Fabric API's
+  permission API instead of lucko's fabric-permissions-api; your permission mod must support it (LuckPerms does).
 - Drop-in target is now BlueMap 5.31: its webapp (all free tile-loading slots filled at once, Polish language fix,
   free-flight mouse lock working in Chromium browsers), BlueMapAPI 2.8.4; jars report `5.31+rs.<crate version>`.
-  Config templates and rendered tiles are unchanged.
-- Fabric: Minecraft 26.4 only, as 5.31 (26.1–26.3: stay on 0.3.x). Permissions go through Fabric API's permission
-  API instead of lucko's fabric-permissions-api; your permission mod must support it (LuckPerms does).
+  Config templates are unchanged.
 - Paper: 26.4 listed as supported, as 5.31.
+- Upgrades from older BlueMap need no manual steps: a webroot `index.html` from an older webapp is replaced (the old
+  one kept as `index.html.bak`, `.bak.2`, …), and `plugin.conf`'s pre-5.21 `update-cooldown`/`full-update-interval`
+  apply until `core.conf` sets them, with a warning (docs/15).
 - Minecraft 26.4 worlds: lower-case `status` and per-block biomes (DataVersion 5116+), and 26.4's default block
   states, as 5.30.
 - Hires: liquid faces sit 0.001 blocks inside the block, so water no longer z-fights with waterlogged blocks (5.30
@@ -19,7 +22,14 @@ BlueMap version they replace.
   400; transfer codings other than `chunked` get 501; at most 5000 open connections; idle connections close after
   60 s; paths keep their raw form for routing, redirects and the access log, and repeated leading slashes are
   collapsed. Kept stricter than 5.30: request bodies are capped at 64 KiB (5.30: 1 MiB; no route reads a body).
-- Webapp: terrain far below y=0 or above build height renders when zoomed out (BlueMap#805, docs/26).
+- Webapp: terrain far below y=0 or above build height renders when zoomed out (BlueMap#805, docs/26), including
+  low-res tiles: no more walls down to y=0 at sparse edges.
+- Webserver: custom headers and the server name may contain non-ASCII characters again after the http 1.6 update
+  (as 0.3.x).
+- `optimized` storage, browser: shape markers are drawn in batches (BlueMap#904): with 9,300 shape markers, draw calls
+  drop from 10.5k to under 80 and main-thread time per frame by 70–80%. Unchanged `markers.json` polls are skipped;
+  live JSON is served with an ETag and answers 304 when unchanged.
+- Hires rendering skips runs of fully buried blocks: about 8–13% fewer instructions per render, tiles byte-identical.
 
 ## 0.3.2 — 2026-11-01
 

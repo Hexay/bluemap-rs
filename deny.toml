@@ -4,9 +4,9 @@ all-features = true
 [advisories]
 version = 2
 ignore = [
-    # chrono: unmaintained, no known vulnerability. TODO: move bm-cli/bm-web to jiff (log/javafmt output must stay
-    # byte-identical to Java's).
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; replacement tracked as a TODO" },
+    # chrono: unmaintained, no known vulnerability. Kept on purpose (2026-12-09): log/javafmt/HTTP-date output must
+    # stay byte-identical to Java's and local-time lookup must not change; revisit on a real advisory.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; kept deliberately, see comment" },
 ]
 
 [licenses]
