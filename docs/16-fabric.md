@@ -6,7 +6,8 @@ mod. Upstream reference: BlueMap `v5.28` (`0f3a9fb`), `implementations/fabric`.
 ## 1. Decisions (user, 2026-10-07)
 
 1. Fabric v1 = **dedicated servers only**. In a client (singleplayer, LAN) the mod logs one line and does nothing.
-2. **Minecraft 26.1–26.3** in one jar (Java 25), compiled against 26.1 like upstream 5.28. No 1.21.x Fabric build.
+2. **Minecraft 26.4** (Java 25), like upstream 5.31 (5.28–5.30 and bluemap-rs before it: 26.1–26.3, compiled
+   against 26.1). No 1.21.x Fabric build.
 3. Both shims report version **`5.28+rs.<crate version>`** (`platforms/gradle.properties` `bluemapVersion` + the
    workspace `Cargo.toml` version), so addon checks like `bluemap >=5` pass. Fabric mod id `bluemap`; Paper plugin
    name stays `BlueMap`.
@@ -37,9 +38,9 @@ platforms/
 Jars: `platforms/{paper,fabric}/build/libs/bluemap-rs-<shim>-<crate>-<target|universal>.jar`;
 `build/shim/` holds the jar without natives (dev runs set `BLUEMAP_CORE`). Build all: `py -3 tools/build_core.py --jars`.
 
-Fabric build: no-remap Loom `net.fabricmc.fabric-loom` 1.18.3, loader 0.18.4, Fabric API 0.144.0+26.1 (compile).
-`:common` classes and the BlueMapAPI jar are copied into the mod jar; fabric-permissions-api 0.7.0 and flow-math
-1.0.3 are nested (`include`, jar-in-jar). Gson, Brigadier and SLF4J come from Minecraft.
+Fabric build: no-remap Loom `net.fabricmc.fabric-loom` 1.19.7, loader 0.20.1, Fabric API 0.169.2+26.4 (compile);
+26.4 only, as upstream 5.31. `:common` classes and the BlueMapAPI jar are copied into the mod jar; flow-math 1.0.3 is
+nested (`include`, jar-in-jar). Gson, Brigadier and SLF4J come from Minecraft.
 
 ## 3. Fabric behaviour
 
@@ -54,7 +55,7 @@ Fabric build: no-remap Loom `net.fabricmc.fabric-loom` 1.18.3, loader 0.18.4, Fa
 | Blockstates | every `BuiltInRegistries.BLOCK` entry (modded too), `id[k=v,…]` sorted | same set |
 | Players | `END_SERVER_TICK` round-robin, `max(1, n/20)` per tick; head yaw; no vanish source | same |
 | Join/leave | `ServerPlayConnectionEvents`; every 20 ticks players missing from the player list leave (Carpet bots fire no `DISCONNECT`) | events only |
-| Commands | `CommandRegistrationCallback`; nodes via fabric-permissions-api, default op level `MODERATORS` | same |
+| Commands | `CommandRegistrationCallback`; nodes via Fabric API's permission API as identifiers (`bluemap.status` → `bluemap:status`), default op level `MODERATORS`; 26.4's command tree throws on Brigadier's own requirement lambdas, argument types and suggestion providers, so `FabricNodeTypes` passes `PermissionPredicates.custom`, `StringArgument.greedyString()` and `SuggestionProviders.serverOnly` | same (5.31) |
 | Output | core JSON → `ComponentSerialization.CODEC` → `sendSystemMessage`; multi-line framed by newlines | same |
 | Folders | config `config/bluemap` (core binary in `config/bluemap/bin/<target>/`), mods `mods` | same |
 

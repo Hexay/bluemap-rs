@@ -22,7 +22,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 FILL = "https://fill-data.papermc.io/v1/objects"
 # (kind, mc) -> server build; Folia trails Paper, its newest is 26.2
-SERVERS = {("paper", "26.3"): "paper-26.3-159.jar:2224a0b2b6b096ff4c429ad926e97977213e4f633e90cb3a49b5eeb82f94bab0",
+SERVERS = {("paper", "26.4"): "paper-26.4-53.jar:1972d2686263cb3419436c0bf3f3a688c7ea870cd415afdee46acc6d52d0af58",  # ALPHA
+           ("paper", "26.3"):"paper-26.3-159.jar:2224a0b2b6b096ff4c429ad926e97977213e4f633e90cb3a49b5eeb82f94bab0",
            ("paper", "26.2"): "paper-26.2-132.jar:5ab560a769c1ab413cb7f637dd0dc697974571f2db0a667cfbac511422e51b26",
            ("paper", "26.1.2"): "paper-26.1.2-74.jar:1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7",
            ("folia", "26.2"): "folia-26.2-7.jar:128a634192261cd38bb4a5dc54075018a0f896fd6c6f529e37dca6e99e32b3b3"}
@@ -37,22 +38,15 @@ DOWNLOADS = {
     # server-side fake players that show up in getOnlinePlayers()
     "bots": ("BetterStresstestbots-2.0.0-26.3.jar",
              "https://cdn.modrinth.com/data/DQNKpytv/versions/AMkho9sK/BetterStresstestbots-2.0.0-26.3.jar", None),
-    "upstream": ("bluemap-5.30-paper.jar",
-                 "https://cdn.modrinth.com/data/swbUV1cr/versions/kSz1wwu8/bluemap-5.30-paper.jar", None),
+    "upstream": ("bluemap-5.31-paper.jar",
+                 "https://cdn.modrinth.com/data/swbUV1cr/versions/wTJt3v7t/bluemap-5.31-paper.jar", None),
     "fabric-installer": ("fabric-installer-1.1.2.jar",
                          "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
                          None),
-    "fabric-api": ("fabric-api-0.162.0+26.3.jar",
-                   "https://cdn.modrinth.com/data/P7dR8mSH/versions/v2j28coa/fabric-api-0.162.0%2B26.3.jar", None),
-    # server-side fake players: /player <name> spawn
-    "carpet": ("fabric-carpet-26.3+v260915.jar",
-               "https://cdn.modrinth.com/data/TQTTVgYE/versions/yt9oDFOj/fabric-carpet-26.3%2Bv260915.jar", None),
-    # Fabric BlueMapAPI addon (depends on mod id `bluemap`): a marker per player that logged off
-    "offline-markers": ("bluemap-offline-player-markers-2026.9.1.jar",
-                        "https://cdn.modrinth.com/data/4h9u0qdE/versions/safOEocx/bluemap-offline-player-markers-2026.9.1.jar",
-                        None),
-    "upstream-fabric": ("bluemap-5.30-fabric.jar",
-                        "https://cdn.modrinth.com/data/swbUV1cr/versions/a0AceKdM/bluemap-5.30-fabric.jar", None),
+    "fabric-api": ("fabric-api-0.169.2+26.4.jar",
+                   "https://cdn.modrinth.com/data/P7dR8mSH/versions/6dNjdXKe/fabric-api-0.169.2%2B26.4.jar", None),
+    "upstream-fabric": ("bluemap-5.31-fabric.jar",
+                        "https://cdn.modrinth.com/data/swbUV1cr/versions/kqgYaLXz/bluemap-5.31-fabric.jar", None),
 }
 
 RESULTS: list[tuple[str, bool, str]] = []

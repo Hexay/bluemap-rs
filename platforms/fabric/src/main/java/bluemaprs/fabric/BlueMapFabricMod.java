@@ -49,7 +49,7 @@ public final class BlueMapFabricMod implements DedicatedServerModInitializer {
         players = new FabricPlayers(core.players());
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) ->
-                dispatcher.getRoot().addChild(core.commands().node()));
+                dispatcher.getRoot().addChild(core.commands().node(new FabricNodeTypes())));
         ServerLifecycleEvents.SERVER_STARTED.register(this::started);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> stopping());
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {

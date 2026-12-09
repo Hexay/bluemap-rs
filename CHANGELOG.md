@@ -5,8 +5,12 @@ BlueMap version they replace.
 
 ## Unreleased
 
-- Drop-in target is now BlueMap 5.30: its webapp (all free tile-loading slots filled at once, Polish language fix),
-  BlueMapAPI 2.8.3; jars report `5.30+rs.<crate version>`. Config templates are unchanged.
+- Drop-in target is now BlueMap 5.31: its webapp (all free tile-loading slots filled at once, Polish language fix,
+  free-flight mouse lock working in Chromium browsers), BlueMapAPI 2.8.4; jars report `5.31+rs.<crate version>`.
+  Config templates and rendered tiles are unchanged.
+- Fabric: Minecraft 26.4 only, as 5.31 (26.1–26.3: stay on 0.3.x). Permissions go through Fabric API's permission
+  API instead of lucko's fabric-permissions-api; your permission mod must support it (LuckPerms does).
+- Paper: 26.4 listed as supported, as 5.31.
 - Minecraft 26.4 worlds: lower-case `status` and per-block biomes (DataVersion 5116+), and 26.4's default block
   states, as 5.30.
 - Hires: liquid faces sit 0.001 blocks inside the block, so water no longer z-fights with waterlogged blocks (5.30

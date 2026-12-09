@@ -7,11 +7,12 @@ import bluemaprs.shim.ipc.Msg;
 import bluemaprs.shim.ipc.Proto;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
-import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -62,7 +64,7 @@ public final class CommandBridge<S> {
     private final Function<S, Sender> senders;
     private final Map<Long, Pending> pending = new ConcurrentHashMap<>();
 
-    /** @param shimName shown by {@code /bluemap version}, e.g. {@code "Paper shim 5.30+rs.0.1.0"} */
+    /** @param shimName shown by {@code /bluemap version}, e.g. {@code "Paper shim 5.31+rs.0.1.0"} */
     public CommandBridge(CommandSpec spec, CoreLink link, Supplier<Mirror> mirror, Supplier<CoreControl> control,
                          String shimName, Function<S, Sender> senders) {
         this.spec = spec;
@@ -73,13 +75,54 @@ public final class CommandBridge<S> {
         this.senders = senders;
     }
 
+    /** Tab completion for a sender and the text after {@code /bluemap }. */
+    @FunctionalInterface
+    public interface Suggester {
+        CompletableFuture<Suggestions> suggest(Sender sender, SuggestionsBuilder builder);
+    }
+
+    /**
+     * The node pieces a platform's command tree accepts. MC 26.4's vanilla tree (Fabric) throws on Brigadier's own
+     * lambdas, argument types and suggestion providers; see {@code FabricSender}.
+     */
+    public interface NodeTypes<S> {
+
+        /** The root's requirement: holding any of {@code permissions}. */
+        Predicate<S> requirement(Collection<String> permissions);
+
+        ArgumentType<String> greedyString();
+
+        SuggestionProvider<S> suggestions(Suggester suggester);
+
+    }
+
+    /** The node with Brigadier's own types (Paper). */
     public LiteralCommandNode<S> node() {
+        return node(new NodeTypes<>() {
+            @Override
+            public Predicate<S> requirement(Collection<String> permissions) {
+                return source -> permissions.stream().anyMatch(senders.apply(source)::hasPermission);
+            }
+
+            @Override
+            public ArgumentType<String> greedyString() {
+                return StringArgumentType.greedyString();
+            }
+
+            @Override
+            public SuggestionProvider<S> suggestions(Suggester suggester) {
+                return (ctx, builder) -> suggester.suggest(senders.apply(ctx.getSource()), builder);
+            }
+        });
+    }
+
+    public LiteralCommandNode<S> node(NodeTypes<S> types) {
         return LiteralArgumentBuilder.<S>literal(spec.root())
-                .requires(source -> spec.permissions().stream().anyMatch(senders.apply(source)::hasPermission))
+                .requires(types.requirement(spec.permissions()))
                 .executes(ctx -> execute(ctx.getSource(), ""))
-                .then(RequiredArgumentBuilder.<S, String>argument("args", StringArgumentType.greedyString())
-                        .suggests(this::suggest)
-                        .executes(ctx -> execute(ctx.getSource(), StringArgumentType.getString(ctx, "args"))))
+                .then(RequiredArgumentBuilder.<S, String>argument("args", types.greedyString())
+                        .suggests(types.suggestions(this::suggest))
+                        .executes(ctx -> execute(ctx.getSource(), ctx.getArgument("args", String.class))))
                 .build();
     }
 
@@ -141,12 +184,11 @@ public final class CommandBridge<S> {
         return new Proto.CommandSender(sender.kind(), sender.name(), sender.world(), sender.position(), held);
     }
 
-    private CompletableFuture<Suggestions> suggest(CommandContext<S> ctx, SuggestionsBuilder builder) {
+    private CompletableFuture<Suggestions> suggest(Sender sender, SuggestionsBuilder builder) {
         String remaining = builder.getRemaining();
         int lastSpace = remaining.lastIndexOf(' ');
         List<String> done = CommandSpec.tokenize(lastSpace < 0 ? "" : remaining.substring(0, lastSpace));
         String partial = remaining.substring(lastSpace + 1);
-        Sender sender = senders.apply(ctx.getSource());
 
         SuggestionsBuilder offset = builder.createOffset(builder.getStart() + lastSpace + 1);
         spec.suggest(done, partial, sender::hasPermission, this::placeholderValues).forEach(offset::suggest);

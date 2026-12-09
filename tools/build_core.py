@@ -70,7 +70,7 @@ def zig_env() -> dict[str, str]:
 
 
 def release_version() -> str:
-    """bluemap-rs version stamped into the core (`--version`, IPC `coreVersion`) and the jars (`5.30+rs.<this>`):
+    """bluemap-rs version stamped into the core (`--version`, IPC `coreVersion`) and the jars (`5.31+rs.<this>`):
     $BLUEMAP_RS_VERSION, else the pushed `v*` tag (CI) or a `v*` tag on HEAD, else Cargo's workspace version."""
     if version := os.environ.get("BLUEMAP_RS_VERSION"):
         return version
@@ -107,7 +107,8 @@ def build(target: str, jobs: int | None) -> Path:
 
 def gradle(*tasks: str) -> None:
     gradlew = PLATFORMS / ("gradlew.bat" if WINDOWS else "gradlew")
-    cmd = [str(gradlew), *tasks, "--no-daemon", "--console=plain", "-q", "--max-workers=2",
+    # the build scripts aren't configuration-cache safe; a user-level org.gradle.configuration-cache=true would fail them
+    cmd = [str(gradlew), *tasks, "--no-daemon", "--console=plain", "-q", "--max-workers=2", "--no-configuration-cache",
            f"-PreleaseVersion={release_version()}"]
     env = dict(os.environ)
     if jdk_dir(25).is_dir():

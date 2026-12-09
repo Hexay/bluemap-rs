@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A Rust rewrite of [BlueMap](https://github.com/BlueMap-Minecraft/BlueMap), the 3D web map for Minecraft. It's a
-drop-in replacement for BlueMap 5.30: keep your configs, rendered maps, web setup, commands and marker plugins.
+drop-in replacement for BlueMap 5.31: keep your configs, rendered maps, web setup, commands and marker plugins.
 
 Beta. Not affiliated with the BlueMap project.
 
@@ -77,10 +77,10 @@ Use `optimized` if bluemap-rs's webserver serves your map. Use `compat` if you s
 
 - **CLI:** BlueMapCLI's flags, exit codes and log format.
 - **Paper:** verified on 26.3. BlueMapAPI 2.8 is included, so marker plugins and addons keep working.
-- **Fabric:** dedicated servers on 26.1–26.3 (verified on 26.3).
+- **Fabric:** dedicated servers on 26.4, as BlueMap 5.31.
 - **Worlds:** Minecraft 1.13 to 26.x, checked against BlueMap on 1.16.5–26.3.
 - **Storage:** files and SQL (SQLite, MySQL/MariaDB, PostgreSQL).
-- **Web:** BlueMap 5.30's webapp, from the built-in webserver or your own nginx/Apache.
+- **Web:** BlueMap 5.31's webapp, from the built-in webserver or your own nginx/Apache.
 
 Not yet: Spigot, NeoForge/Forge, Fabric singleplayer, and BlueMap's Java native addons. Folia passes the plugin tests
 but hasn't been tested with players online. [MIGRATING.md](MIGRATING.md) has the full list.

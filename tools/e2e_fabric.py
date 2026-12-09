@@ -1,14 +1,14 @@
-"""End-to-end test of the Fabric mod (docs/16) on a real Fabric 26.3 dedicated server.
+"""End-to-end test of the Fabric mod (docs/16) on a real Fabric 26.4 dedicated server.
 
-    py -3 tools/e2e_fabric.py [--skip-build | --core BIN | --jar JAR] [--keep]
+    python3 tools/e2e_fabric.py [--skip-build | --core BIN | --jar JAR] [--keep]
 
 Windows or Linux. Builds the core and the mod jars (or stages a prebuilt `--core`, or tests a given `--jar`), installs
 Fabric Loader into work/e2e-paper/cache (Fabric's installer; the vanilla jar from work/downloads), starts the server with
-our jar + Fabric API + Carpet (fake players) + BlueMap Offline Player Markers (a Fabric BlueMapAPI addon), then checks:
-the core becomes ready, `/bluemap` commands answer on the console, the addon gets BlueMapAPI.onEnable and registers its
-script, the webserver serves the webapp and rendered tiles, `live/players.json` lists a Carpet bot and drops it again,
-`/bluemap reload` works, a killed core is respawned, stopping the server leaves no core process, neither does killing
-the JVM, and next to upstream BlueMap's Fabric jar at most one BlueMap runs. Results go to work/e2e-fabric/out/.
+our jar + Fabric API on the 26.4 `context` fixture world (`python3 tools/make_world.py context --mc 26.4`), then checks:
+the core becomes ready, `/bluemap` commands answer on the console, the webserver serves the webapp and rendered tiles,
+`live/players.json` is empty, `/bluemap reload` works, a killed core is respawned, stopping the server leaves no core
+process, neither does killing the JVM, and next to upstream BlueMap's Fabric jar at most one BlueMap runs. Results go
+to work/e2e-fabric/out/.
 """
 import argparse
 import json
@@ -19,11 +19,13 @@ import sys
 from pathlib import Path
 
 from build_core import build_jars, host_jar, stage_host_core
-from e2e_server import (CACHE, JAVA, MC, Server, check, fetch, fixture_world, get, json_get, kill, pid_alive, poll,
-                        prepare, report, rss_mib)
-from paths import DEFAULT, WORK
+from e2e_server import (CACHE, JAVA, Server, check, fetch, fixture_world, get, json_get, kill, pid_alive, poll, prepare,
+                        report, rss_mib)
+from paths import DOWNLOADS, WORK
 
-LOADER = "0.19.5"
+# the mod targets one Minecraft version (platforms/fabric fabric.mod.json); Paper's default MC differs
+MC = "26.4"
+LOADER = "0.20.1"
 E2E = WORK / "e2e-fabric"
 OUT = E2E / "out"
 CLOCK = re.compile(r"\[(\d+):(\d+):(\d+)")
@@ -36,7 +38,7 @@ def build(core: Path | None, jobs: int | None) -> Path:
 
 
 def fabric_launcher() -> Path:
-    """fabric-server-launch.jar (+ libraries/) for MC 26.3, installed once into the cache."""
+    """fabric-server-launch.jar (+ libraries/) for MC, installed once into the cache."""
     home = CACHE / f"fabric-{MC}-{LOADER}"
     launcher = home / "fabric-server-launch.jar"
     if not launcher.is_file():
@@ -49,7 +51,8 @@ def fabric_launcher() -> Path:
 class Fabric(Server):
     def __init__(self, folder: Path):
         # the launcher's manifest class path is relative to its own folder; the vanilla jar is shared
-        (folder / "fabric-server-launcher.properties").write_text(f"serverJar={DEFAULT.server_jar.as_posix()}\n")
+        server_jar = DOWNLOADS / f"minecraft-server-{MC}.jar"
+        (folder / "fabric-server-launcher.properties").write_text(f"serverJar={server_jar.as_posix()}\n")
         super().__init__(folder, fabric_launcher())
 
 
@@ -76,8 +79,9 @@ def live(map_id: str, name: str):
 
 def run_ours(jar: Path, fresh: bool) -> Path:
     folder = E2E / "rs"
-    mods = [jar, fetch("fabric-api"), fetch("carpet"), fetch("offline-markers")]
-    prepare(folder, mods, fresh, world_from=fixture_world("context"), addons_dir="mods")
+    # TODO: re-add Carpet (players.json bot) and Offline Player Markers (BlueMapAPI addon) once they ship for 26.4
+    prepare(folder, [jar, fetch("fabric-api")], fresh, world_from=fixture_world("context", MC), addons_dir="mods",
+            mc=MC)
     server = Fabric(folder)
     try:
         spawned = server.wait_for(r"BlueMap core \S+ started", 600, since_start=True)
@@ -90,7 +94,7 @@ def run_ours(jar: Path, fresh: bool) -> Path:
         check("/bluemap status", True)
         server.wait_for(r"Rendering pauses while the server's average tick time", 30, since_start=True)
         check("core receives ServerLoad (MSPT)", True)
-        server.command("bluemap version", r"bluemap-rs Fabric shim 5\.28\+rs\.", 30)
+        server.command("bluemap version", r"bluemap-rs Fabric shim \d+\.\d+\+rs\.", 30)
         check("/bluemap version names the Fabric shim", True)
         server.command("bluemap maps", r"BlueMap Maps", 30)
         check("/bluemap maps", True)
@@ -101,7 +105,6 @@ def run_ours(jar: Path, fresh: bool) -> Path:
         check("settings.json lists maps", map_id, str(map_id))
         check("players.json (no players)", poll(lambda: live(map_id, "players") == {"players": []}, 15),
               json.dumps(live(map_id, "players")))
-        addon(server)
 
         server.command(f"bluemap force-update {map_id}", r"Created new update-task", 120)
         check("/bluemap force-update", True)
@@ -110,8 +113,6 @@ def run_ours(jar: Path, fresh: bool) -> Path:
         around = [f"maps/{map_id}/tiles/0/x{x}/z{z}.prbm" for x in range(-9, 10) for z in range(-9, 10)]
         hires = poll(lambda: next((p for p in around if get(p)[0] == 200), None), 300, 5)
         check("hires tile served", hires, str(hires))
-
-        players(server, map_id)
 
         pid = core_pid(folder)
         rss = rss_mib(pid) if pid else None
@@ -135,24 +136,6 @@ def run_ours(jar: Path, fresh: bool) -> Path:
     return folder
 
 
-def players(server: Server, map_id: str) -> None:
-    """A Carpet bot joins (players.json) and leaves (players.json empty again)."""
-    server.command("player e2ebot spawn", r"e2ebot joined the game", 60)
-    bot = poll(lambda: (p := live(map_id, "players")) and p["players"] and p, 30)
-    check("players.json shows a bot", bot and bot["players"][0]["name"] == "e2ebot", json.dumps(bot)[:200])
-    (OUT / "rs-players-bot.json").write_text(json.dumps(bot))
-    server.command("player e2ebot kill", r"e2ebot left the game", 60)
-    check("players.json drops the bot", poll(lambda: live(map_id, "players") == {"players": []}, 15))
-
-
-def addon(server: Server) -> None:
-    """Offline Player Markers (depends on mod id `bluemap`) ran its BlueMapAPI.onEnable and registered its script."""
-    server.wait_for(r"API Ready! BlueMap Offline Player Markers", 30, since_start=True)
-    scripts = poll(lambda: (s := json_get("settings.json")) and s.get("scripts"), 30)
-    check("Fabric addon on BlueMapAPI (onEnable, registerScript)", scripts and any("bmopm" in s for s in scripts),
-          str(scripts))
-
-
 def run_jvm_kill(folder: Path) -> None:
     """Restart on the same folder, kill the JVM: the core must exit by itself (stdin EOF / parent watchdog)."""
     server = Fabric(folder)
@@ -168,7 +151,7 @@ def run_duplicate(jar: Path) -> None:
     """Upstream's Fabric jar next to ours: both are mod id `bluemap` and Fabric Loader silently loads one of them.
     Either upstream runs alone, or ours stands down (Coexistence) — never both on the same maps."""
     folder = E2E / "duplicate"
-    prepare(folder, [jar, fetch("upstream-fabric"), fetch("fabric-api")], True, addons_dir="mods")
+    prepare(folder, [jar, fetch("upstream-fabric"), fetch("fabric-api")], True, addons_dir="mods", mc=MC)
     server = Fabric(folder)
     try:
         m = server.wait_for(r"BlueMap loaded!|bluemap-rs stays inactive", 300, since_start=True)

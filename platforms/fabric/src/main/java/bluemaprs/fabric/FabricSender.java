@@ -5,17 +5,31 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
-import me.lucko.fabric.api.permissions.v0.Permissions;
+import net.fabricmc.fabric.api.permission.v1.PermissionContextOwner;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * A Fabric command source for {@link CommandBridge} (upstream {@code FabricCommandSource}): permission nodes through
- * fabric-permissions-api, falling back to the moderator op level.
+ * fabric-api's permission API, falling back to the moderator op level.
  */
 record FabricSender(CommandSourceStack source) implements CommandBridge.Sender {
+
+    private static final PermissionLevel DEFAULT_LEVEL = PermissionLevel.MODERATORS;
+
+    static boolean check(PermissionContextOwner owner, String node) {
+        return owner.checkPermission(toIdentifier(node), DEFAULT_LEVEL);
+    }
+
+    // upstream's FabricBrigadierAdapter.toIdentifier: the first node is the namespace, "bluemap.status" -> bluemap:status
+    private static Identifier toIdentifier(String node) {
+        int dot = node.indexOf('.');
+        if (dot == -1) return Identifier.fromNamespaceAndPath(node, "use");
+        return Identifier.fromNamespaceAndPath(node.substring(0, dot), node.substring(dot + 1));
+    }
 
     @Override
     public String kind() {
@@ -40,7 +54,7 @@ record FabricSender(CommandSourceStack source) implements CommandBridge.Sender {
 
     @Override
     public boolean hasPermission(String node) {
-        return Permissions.check(source, node, PermissionLevel.MODERATORS);
+        return check(source, node);
     }
 
     @Override

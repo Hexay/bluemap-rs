@@ -1,13 +1,12 @@
 plugins {
     // the no-remap Loom: Minecraft 26.x ships unobfuscated
-    id("net.fabricmc.fabric-loom") version "1.18.3"
+    id("net.fabricmc.fabric-loom") version "1.19.7"
 }
 
-// compiled against the oldest supported version, as upstream 5.30 (fabric.mod.json allows 26.1–26.3)
-val minecraftVersion = "26.1"
-val fabricLoaderVersion = "0.18.4"
-val fabricApiVersion = "0.144.0+26.1"
-val permissionsApi = "me.lucko:fabric-permissions-api:0.7.2"
+// 26.4 only, as upstream 5.31: fabric-api's permission API (replacing lucko's) and 26.4's command tree need it
+val minecraftVersion = "26.4"
+val fabricLoaderVersion = "0.20.1"
+val fabricApiVersion = "0.169.2+26.4"
 val flowMath = "com.flowpowered:flow-math:1.0.3"
 
 repositories {
@@ -32,11 +31,9 @@ dependencies {
 
     implementation(project(":common"))
     bundled(project(":common"))
-    implementation(permissionsApi)
     implementation(flowMath)
 
-    // jar-in-jar: Fabric dedupes them with other mods nesting the same libraries
-    include(permissionsApi)
+    // jar-in-jar: Fabric dedupes it with other mods nesting the same library
     include(flowMath)
 }
 

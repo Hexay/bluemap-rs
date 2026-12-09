@@ -23,7 +23,7 @@ Subsystem deep-dives:
 | 13 | [13-plugin-design.md](13-plugin-design.md) | Server plugin: Java shim + Rust core over stdin/stdout IPC, BlueMapAPI proxy, packaging, Paper status |
 | 14 | [14-real-world-validation.md](14-real-world-validation.md) | 4096² world + MC 1.16.5–1.21.11: parity with Java 5.28, 21× less CPU; Java loses lowres writes nondeterministically |
 | 15 | [15-beyond-parity.md](15-beyond-parity.md) | Pause reasons, `memory-limit`, MSPT render throttle, low-priority render threads |
-| 16 | [16-fabric.md](16-fabric.md) | Shared shim layout (`platforms/common`), the Fabric mod (26.1–26.3, dedicated servers), e2e |
+| 16 | [16-fabric.md](16-fabric.md) | Shared shim layout (`platforms/common`), the Fabric mod (26.4, dedicated servers), e2e |
 | 17 | [17-bmq3-experiment.md](17-bmq3-experiment.md) | BMQ3, the optimized hires encoding: models the mesher, 0.40× of BMQ2, bit-exact, faster to encode |
 | 18 | [18-client-unpack.md](18-client-unpack.md) | Optimized hires tiles sent packed and unpacked in the browser (WASM): wire protocol, client script, serve numbers |
 

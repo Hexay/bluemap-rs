@@ -1,4 +1,4 @@
-//! Our first-start files equal what Java BlueMap 5.30's CLI generated, once the edits tools/render_serve.py made
+//! Our first-start files equal what Java BlueMap 5.31's CLI generated, once the edits tools/render_serve.py made
 //! afterwards (`set_conf`) are replayed on ours and our `format` and `server-unpack` blocks are set aside.
 
 mod common;

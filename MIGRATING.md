@@ -1,6 +1,6 @@
 # Switching from Java BlueMap
 
-bluemap-rs reads your existing BlueMap 5.28, 5.29 or 5.30 setup as-is. You don't re-render, rewrite configs or touch your web
+bluemap-rs reads your existing BlueMap 5.28, 5.29, 5.30 or 5.31 setup as-is. You don't re-render, rewrite configs or touch your web
 setup.
 
 ## What carries over unchanged
@@ -12,7 +12,7 @@ setup.
 | nginx/apache in front of the file tree, `sql.php` | Same paths, file suffixes and SQL schema, as long as the storage stays `compat` (below) |
 | A customised `web/` folder | Left alone. The same webapp version is embedded and used only for files you don't have |
 | CLI scripts and systemd units | Same flags and exit codes (1: config error, 2: missing resources) |
-| Marker plugins (BlueMapAPI) and `depend: BlueMap` | The plugin is named `BlueMap` (Fabric: mod id `bluemap`, version `5.30+rs.…`) and ships the real API classes |
+| Marker plugins (BlueMapAPI) and `depend: BlueMap` | The plugin is named `BlueMap` (Fabric: mod id `bluemap`, version `5.31+rs.…`) and ships the real API classes |
 | `/bluemap …` commands and permissions | Same command tree and permission nodes |
 
 You can switch back to Java BlueMap later; see "Switching back" below.
@@ -27,7 +27,7 @@ Docker: change only the image. Mounts (`/app/config`, `/app/world`, `/app/data`,
 -w`), port 8100 and `--user` stay as they are.
 
 ```diff
--    image: ghcr.io/bluemap-minecraft/bluemap:v5.30
+-    image: ghcr.io/bluemap-minecraft/bluemap:v5.31
 +    image: ghcr.io/hexay/bluemap-rs:latest
 ```
 
@@ -62,9 +62,10 @@ Render threads also run at low OS priority. On Folia only the low priority appli
 2. Put the bluemap-rs Fabric jar in `mods/` (Fabric API required, as upstream). Config stays in `config/bluemap/`,
    the core binary goes to `config/bluemap/bin/<platform>/`.
 
-Dedicated servers only, Minecraft 26.1–26.3, Java 25. In singleplayer or on a LAN world the mod does nothing (it logs
+Dedicated servers only, Minecraft 26.4 (as upstream 5.31; 26.1–26.3 need an earlier release), Java 25. In singleplayer or on a LAN world the mod does nothing (it logs
 one line), so a modpack can keep it on the client side too. Fabric addons that `depend` on `bluemap` keep working.
-Permission nodes go through fabric-permissions-api (LuckPerms etc.); without one, `/bluemap` needs operator status (the "moderators" level, as upstream).
+Permission nodes go through Fabric API's permission API, as upstream 5.31 (your permission mod must support it;
+LuckPerms does); without one, `/bluemap` needs operator status (the "moderators" level, as upstream).
 Rendering pauses on server lag as on Paper (`render-pause-mspt` / `render-resume-mspt` in `plugin.conf`).
 
 ## Memory and thread limits (Pterodactyl, Pelican and other panels)

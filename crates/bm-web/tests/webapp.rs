@@ -13,7 +13,7 @@ fn install_writes_bundled_files_and_keeps_user_files() {
 
     assert_eq!(install_webapp(&web, false).unwrap(), WebappInstall::Installed);
     let files: Vec<String> = webapp_files().map(|f| f.into_owned()).collect();
-    for must in ["index.html", "sql.php", "lang/en.conf", "lang/settings.conf", "assets/index-EwsADJTf.js"] {
+    for must in ["index.html", "sql.php", "lang/en.conf", "lang/settings.conf", "assets/index-C9G9M4iE.js"] {
         assert!(files.iter().any(|f| f == must), "{must} bundled");
         assert!(web.join(must).is_file(), "{must} written");
     }
@@ -21,7 +21,7 @@ fn install_writes_bundled_files_and_keeps_user_files() {
     assert_eq!(std::fs::read(web.join("custom/script.js")).unwrap(), b"user");
     assert_eq!(std::fs::read(web.join("settings.json")).unwrap(), b"{\"scripts\":[\"custom/script.js\"]}");
 
-    let edited = b"<!-- edited --><script src=\"./assets/index-EwsADJTf.js\"></script>";
+    let edited = b"<!-- edited --><script src=\"./assets/index-C9G9M4iE.js\"></script>";
     std::fs::write(web.join("index.html"), edited).unwrap();
     assert_eq!(install_webapp(&web, false).unwrap(), WebappInstall::Kept, "loads the bundled webapp: kept");
     assert_eq!(std::fs::read(web.join("index.html")).unwrap(), edited);
@@ -41,7 +41,7 @@ fn stale_index_is_backed_up_and_replaced() {
         let want = WebappInstall::Replaced { backup: web.join(backup) };
         assert_eq!(install_webapp(web, false).unwrap(), want, "round {round}");
         assert_eq!(std::fs::read(web.join(backup)).unwrap(), old);
-        assert!(std::fs::read_to_string(web.join("index.html")).unwrap().contains("assets/index-EwsADJTf.js"));
+        assert!(std::fs::read_to_string(web.join("index.html")).unwrap().contains("assets/index-C9G9M4iE.js"));
     }
     assert_eq!(install_webapp(web, false).unwrap(), WebappInstall::Kept);
 }

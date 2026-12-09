@@ -1,4 +1,4 @@
-//! Configs written by Java BlueMap 5.30 (CLI, then edited by tools/render_serve.py) load into typed structs.
+//! Configs written by Java BlueMap 5.31 (CLI, then edited by tools/render_serve.py) load into typed structs.
 
 mod common;
 
