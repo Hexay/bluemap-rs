@@ -33,7 +33,8 @@ impl ExtraHeaders {
                 return Err(bad("framing headers are set by the server"));
             }
             // from_bytes: http >= 1.6's from_str rejects non-ASCII, which configs could carry before
-            let v = HeaderValue::from_bytes(value.as_bytes()).map_err(|_| bad("value contains characters HTTP can't carry"))?;
+            let v = HeaderValue::from_bytes(value.as_bytes())
+                .map_err(|_| bad("value contains characters HTTP can't carry"))?;
             out.push((n, v));
         }
         Ok(Self(out))

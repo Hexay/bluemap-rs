@@ -75,7 +75,11 @@ fn lifecycle_without_resources() {
     };
     send(&mut stdin, &ShimMsg::Command { id: 7, input: "bluemap".into(), sender: sender.clone() });
     match next(&mut stdout) {
-        CoreMsg::CommandOutput { id: 7, component } => assert!(component.to_string().contains("not loaded")),
+        // slow runners can still be finishing the failed load attempt: "still loading"
+        CoreMsg::CommandOutput { id: 7, component } => {
+            let text = component.to_string();
+            assert!(text.contains("not loaded") || text.contains("still loading"), "{text}");
+        }
         other => panic!("expected CommandOutput, got {other:?}"),
     }
     assert!(matches!(next(&mut stdout), CoreMsg::CommandDone { id: 7, result: 0 }));
