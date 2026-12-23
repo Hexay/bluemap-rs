@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bm_ipc::{MarkerAssembler, PlayerInfo};
+use bm_ipc::{MAX_MARKER_BATCH, MarkerAssembler, MarkerPart, PlayerInfo};
 use bm_map::players::{LivePlayer, players_json};
 
 use super::session::Session;
@@ -69,8 +69,13 @@ impl LiveData {
 
     /// One `Markers` frame; complete JSON is validated (#202: one bad marker kills the webapp) and served.
     pub fn on_markers(&self, map: &str, more: bool, body: Vec<u8>, session: Option<&Session>) {
-        let Some(json) = self.assembler.lock().unwrap_or_else(PoisonError::into_inner).push(map, more, body) else {
-            return;
+        let json = match self.assembler.lock().unwrap_or_else(PoisonError::into_inner).push(map, more, body) {
+            MarkerPart::Pending => return,
+            MarkerPart::TooLarge => {
+                log::error(&format!("Ignoring marker batch for map '{map}': exceeds {MAX_MARKER_BATCH} B"));
+                return;
+            }
+            MarkerPart::Complete(json) => json,
         };
         let json = match String::from_utf8(json) {
             Ok(j) if serde_json::from_str::<serde::de::IgnoredAny>(&j).is_ok() => j,

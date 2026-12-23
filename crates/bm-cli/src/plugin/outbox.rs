@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bm_ipc::{CoreMsg, LogLevel, Reply, write_frame};
+use bm_ipc::{CoreMsg, IpcError, LogLevel, Reply, write_frame};
 
 const QUEUE: usize = 1024;
 
@@ -96,8 +96,16 @@ fn write_loop(out: File, rx: Receiver<Out>, logs_dropped: &AtomicUsize) {
     let mut broken = false;
     let mut write = |msg: &CoreMsg, body: &[u8]| {
         // a dead pipe means the shim is gone; keep draining so senders never block
-        if !broken && write_frame(&mut w, msg, body).is_err() {
-            broken = true;
+        if broken {
+            return;
+        }
+        match write_frame(&mut w, msg, body) {
+            Ok(()) => {}
+            Err(IpcError::Io(e)) => {
+                eprintln!("[BlueMap] IPC output pipe broke: {e}");
+                broken = true;
+            }
+            Err(e) => eprintln!("[BlueMap] IPC message rejected: {e}"),
         }
     };
     for out in rx {
