@@ -42,9 +42,10 @@ tick):
   outside makes the map "far"; from then on every tile of it, loaded before or after, is read in full and patched.
 - Patching, in the in-memory texture only: on LOD > 1 a partially covered pixel's height is scaled by 255/alpha,
   clamped to the tile's fully covered heights (LOD 1 has partial alpha only for translucent tops, never rescaled);
-  then every empty column takes the nearest written column's height (BFS). "Written" is the height pixel's alpha on
-  LOD 1 (tiles there carry heights for columns without colour) and the colour alpha on coarser LODs (which write every
-  pixel). Height pixels get alpha 255: a canvas drops the RGB of fully transparent pixels.
+  then every empty column takes the nearest written column's height (BFS). "Written" is colour alpha > 0 on every
+  LOD, never the height pixel's alpha: the renderer marks the height of every column it renders written, void ones
+  (no visible block) at a placeholder 0, so on LOD 1 height alpha left void inside rendered chunks as walls to y=0
+  (b15f505, reported on PR #34). Height pixels get alpha 255: a canvas drops the RGB of fully transparent pixels.
 - A tile with no written column is hidden until a tile of its LOD has a height for it (that tile's mean).
 - Each patched tile gets its own `boundingSphere` from its exact height range (three.js
   `Frustum.intersectsObject` prefers it), so tiles far from y=0 aren't culled while on screen.
@@ -71,8 +72,9 @@ node tools/webperf/lowres_check.mjs <orig url>=64 <m3000 url>=-2936 <p2000 url>=
 ```
 
 `shift-y` moves hires and LOD 1 and rebuilds the coarser LODs from LOD 1 with `bm-map`'s downsampler, so their edges
-average in empty columns as a render's would (`--dy=0` reproduces the original tiles pixel for pixel). The
-`structures` fixture shifted the same way adds LOD-1 pixels with translucent tops.
+average in empty columns as a render's would (`--dy=0` reproduces the original tiles pixel for pixel). Columns
+without colour keep their placeholder 0, as a render far from 0 leaves them. The `structures` fixture shifted the same
+way adds LOD-1 pixels with translucent tops; `end` (ground −2936 at `--dy=-3000`) adds void inside rendered chunks.
 
 `height_check.mjs` screenshots each map at flat 100/600/1500/4000 and perspective 100/600/1500 and prints the share
 of pixels that differ from the unshifted map; flat views are height-independent, so ≈0 % is the pass. In perspective

@@ -60,8 +60,8 @@
     return { lo, hi };
   }
 
-  // LOD 1 may carry heights for columns it has no colour for; coarser LODs write every pixel, empty groups at 0
-  const written = (tile, i) => tile.data[(tile.lod === 1 ? tile.meta : 0) + i * 4 + 3] !== 0;
+  // colour alpha, not height alpha: every rendered column marks its height written, empty ones at a placeholder 0
+  const written = (tile, i) => tile.data[i * 4 + 3] !== 0;
 
   function heightRange(tile) {
     const { data, size, meta } = tile;
