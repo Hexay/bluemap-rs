@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use bm_engine::PauseReason;
-use bm_ipc::{CoreMsg, MapInfo, PluginInfo, ReadyInfo, StateInfo, WorldInfo};
+use bm_ipc::{CoreMsg, MAX_BODY, MapInfo, PluginInfo, ReadyInfo, StateInfo, WorldInfo};
 
 use super::Hello;
 use super::live::LiveData;
@@ -90,7 +90,8 @@ impl Core {
                 self.live.publish_players(&session);
                 *self.session.write().unwrap_or_else(PoisonError::into_inner) = Some(session.clone());
                 tasks_dat::resume(&session);
-                self.out.send(CoreMsg::Ready(Box::new(self.ready_info(&session))));
+                let (ready, body) = self.ready_frame(&session);
+                self.out.send_with_body(CoreMsg::Ready(Box::new(ready)), body);
                 log::info("Loaded!");
                 true
             }
@@ -157,26 +158,39 @@ impl Core {
         self.out.send(CoreMsg::StateChanged(self.state_info(s)));
     }
 
-    fn ready_info(&self, s: &Session) -> ReadyInfo {
+    /// `Ready` and its body, the maps' config markers (bm-ipc spec).
+    fn ready_frame(&self, s: &Session) -> (ReadyInfo, Vec<u8>) {
         let state = self.state_info(s);
         let mut maps: Vec<_> = s.maps.all();
         maps.sort_by_key(|m| m.config.sorting);
         let config = &s.service.config;
-        ReadyInfo {
+        let mut body = Vec::new();
+        let mut markers_bytes: Vec<usize> = maps.iter().map(|m| m.markers_json.len()).collect();
+        if markers_bytes.iter().sum::<usize>() > MAX_BODY {
+            log::error(&format!(
+                "The maps' configured marker-sets total over {} MiB; the API won't see them",
+                MAX_BODY >> 20
+            ));
+            markers_bytes.fill(0);
+        } else {
+            maps.iter().for_each(|m| body.extend_from_slice(m.markers_json.as_bytes()));
+        }
+        let ready = ReadyInfo {
             core_version: CORE_VERSION.to_owned(),
             compat_version: bm_engine::BLUEMAP_VERSION.to_owned(),
             webroot: absolute(&config.webapp.webroot),
             worlds: s.worlds.clone(),
             maps: maps
                 .iter()
-                .map(|m| MapInfo {
+                .zip(markers_bytes)
+                .map(|(m, config_markers_bytes)| MapInfo {
                     id: m.id.clone(),
                     name: m.config.name.clone().unwrap_or_else(|| m.id.clone()),
                     world: world_id(m),
                     tile_size: m.hires_grid.size,
                     tile_offset: m.hires_grid.offset,
                     frozen: state.frozen_maps.contains(&m.id),
-                    config_markers: m.markers_json.clone(),
+                    config_markers_bytes,
                 })
                 .collect(),
             storages: config.storages.keys().cloned().collect(),
@@ -187,7 +201,8 @@ impl Core {
                 metrics: config.core.metrics,
             },
             state,
-        }
+        };
+        (ready, body)
     }
 
     /// Asks the shim to save `world` (`None` = all) before an update (`persistWorldChanges`).

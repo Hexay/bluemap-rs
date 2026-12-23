@@ -243,8 +243,9 @@ pub struct MapInfo {
     pub tile_size: [i32; 2],
     pub tile_offset: [i32; 2],
     pub frozen: bool,
-    /// `MarkerGson` JSON of the map config's `marker-sets`, loaded into the API's sets before `onEnable`.
-    pub config_markers: String,
+    /// Length of this map's part of `Ready`'s body: `MarkerGson` JSON of the map config's `marker-sets`, loaded into
+    /// the API's sets before `onEnable`.
+    pub config_markers_bytes: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

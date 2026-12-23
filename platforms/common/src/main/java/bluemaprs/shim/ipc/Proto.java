@@ -1,5 +1,8 @@
 package bluemaprs.shim.ipc;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Mirrors of bm-ipc's {@code msg.rs} structs; Gson omits null fields, which serde reads as {@code None}. */
@@ -23,8 +26,9 @@ public final class Proto {
 
     public record CoreWorld(String id, String saveFolder, String serverWorld) {}
 
+    /** {@code configMarkers} is not in the header: {@link ReadyInfo#withConfigMarkers} cuts it from the body. */
     public record MapInfo(String id, String name, String world, int[] tileSize, int[] tileOffset, boolean frozen,
-                          String configMarkers) {}
+                          int configMarkersBytes, String configMarkers) {}
 
     public record PluginInfo(boolean livePlayerMarkers, boolean skinDownload, int playerRenderLimit, boolean metrics) {}
 
@@ -47,6 +51,22 @@ public final class Proto {
             maps = maps == null ? List.of() : List.copyOf(maps);
             storages = storages == null ? List.of() : List.copyOf(storages);
             if (state == null) state = StateInfo.EMPTY;
+        }
+
+        /** {@code Ready}'s body holds the maps' config markers back to back, in {@code maps} order. */
+        public ReadyInfo withConfigMarkers(byte[] body) throws IOException {
+            List<MapInfo> filled = new ArrayList<>(maps.size());
+            int offset = 0;
+            for (MapInfo m : maps) {
+                int len = m.configMarkersBytes();
+                if (len < 0 || len > body.length - offset)
+                    throw new IOException("Ready body has " + body.length + " B, maps claim more");
+                String markers = new String(body, offset, len, StandardCharsets.UTF_8);
+                offset += len;
+                filled.add(new MapInfo(m.id(), m.name(), m.world(), m.tileSize(), m.tileOffset(), m.frozen(), len,
+                        markers));
+            }
+            return new ReadyInfo(coreVersion, compatVersion, webroot, worlds, filled, storages, plugin, state);
         }
 
     }

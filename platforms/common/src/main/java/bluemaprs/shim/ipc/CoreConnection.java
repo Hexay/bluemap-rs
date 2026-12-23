@@ -136,7 +136,13 @@ public final class CoreConnection {
         try (OutputStream out = new BufferedOutputStream(process.getOutputStream(), 1 << 16)) {
             List<Frame> frames;
             while ((frames = queue.take()) != null) {
-                for (Frame frame : frames) FrameCodec.write(out, frame);
+                for (Frame frame : frames) {
+                    try {
+                        FrameCodec.write(out, frame);
+                    } catch (FrameCodec.FrameTooLargeException e) {
+                        log.error("Not sent to the BlueMap core: " + e.getMessage());
+                    }
+                }
                 out.flush();
             }
         } catch (IOException e) {
