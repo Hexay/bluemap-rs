@@ -7,6 +7,10 @@ BlueMap version they replace.
 
 - Webapp: low-res terrain far below y=0 or above build height no longer shows walls down (or up) to y=0 where the map
   has empty columns (void between islands, unbuilt parts of rendered chunks). A regression in 0.4.0's fix.
+- Paper/Fabric: maps whose configured `marker-sets` add up to over 1 MiB no longer cut the plugin off from its core
+  (no more readiness, commands or logs while rendering went on). They load up to 64 MiB in all; past that they are
+  left out with an error, and any message too large to send is logged and skipped instead of closing the connection
+  (#43, thanks Zoriot).
 
 ## 0.4.0 — 2026-12-09
 
