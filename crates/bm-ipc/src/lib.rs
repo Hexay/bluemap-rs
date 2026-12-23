@@ -17,10 +17,10 @@
 //! [body_len]    body: raw bytes, may be empty
 //! ```
 //!
-//! Physical header ≤ [`MAX_HEADER`] and body ≤ [`MAX_BODY`]. Headers up to [`MAX_LOGICAL_HEADER`] are split into
-//! consecutive internal fragments; marker batches are split into continuation frames up to [`MAX_MARKER_BATCH`].
-//! Any other over-limit, malformed or truncated sequence closes the stream. Field names are camelCase. Unknown fields
-//! are ignored; an unknown `t` is logged and skipped.
+//! Header ≤ [`MAX_HEADER`], body ≤ [`MAX_BODY`]; a peer that receives more treats the stream as corrupt and closes
+//! it. A sender never writes such a frame: it logs the message as rejected and goes on with the next. Anything that
+//! can grow with user data (marker sets) travels in bodies. Field names are camelCase. Unknown fields are ignored; an
+//! unknown `t` is logged and skipped.
 //!
 //! # Handshake and lifecycle
 //!
@@ -51,7 +51,7 @@
 //! | `WorldRemoved` | `id` | | |
 //! | `Players` | `players: [PlayerInfo]` | | 1 Hz, complete batch in the shim's `ConcurrentHashMap<UUID,…>` order (= upstream's JSON order) |
 //! | `PlayerJoin` / `PlayerLeave` | `uuid` | | core re-checks `player-render-limit` 1 s later |
-//! | `Markers` | `map, more` | `MarkerGson` JSON of the map's marker sets (UTF-8) | bodies > 1 MiB are split; `more: true` = continued in the next `Markers` frame of the same map; assembled batches are bounded by [`MAX_MARKER_BATCH`] |
+//! | `Markers` | `map, more` | `MarkerGson` JSON of the map's marker sets (UTF-8) | bodies > 1 MiB are split; `more: true` = continued in the next `Markers` frame of the same map; a batch over [`MAX_BODY`] in all is dropped |
 //! | `Command` | `id, input, sender: CommandSender` | | `input` without the leading `/`, e.g. `bluemap freeze world`; answered with `CommandOutput`* then `CommandDone` (no `Reply`) |
 //! | `RenderStart` | `id, threads?` | | `RenderManager.start([threads])` |
 //! | `RenderStop` | `id` | | |
@@ -75,7 +75,7 @@
 //! |---|---|---|
 //! | `Welcome` | `protocol, coreVersion, compatVersion, pid` | |
 //! | `Incompatible` | `protocol, coreVersion` | then exit 3 |
-//! | `Ready` | [`ReadyInfo`] | maps = loaded maps (with a world), in `sorting` order |
+//! | `Ready` | [`ReadyInfo`] | maps = loaded maps (with a world), in `sorting` order; body = each map's config marker sets (`MarkerGson` JSON, UTF-8) back to back in `maps` order, `MapInfo.configMarkersBytes` long each. Over [`MAX_BODY`] in all, every map's are left out (logged) |
 //! | `NotReady` | `reason: missing-resources\|config-error\|no-maps, message` | API stays unregistered |
 //! | `Unloading` | | a reload (command or `Reload`) starts: the shim unregisters the API now (`onDisable` consumers still see it working) and registers a fresh instance on the next `Ready` |
 //! | `StateChanged` | [`StateInfo`] | after anything that changes frozen maps, hidden players or render threads |
@@ -101,17 +101,14 @@ mod frame;
 mod msg;
 mod process;
 
-pub use frame::{
-    Frame, IpcError, MAX_BODY, MAX_HEADER, MAX_LOGICAL_HEADER, MAX_MARKER_BATCH, MarkerAssembler, MarkerPart,
-    read_frame, write_frame,
-};
+pub use frame::{Frame, IpcError, MAX_BODY, MAX_HEADER, MarkerAssembler, MarkerPart, read_frame, write_frame};
 pub use msg::*;
 pub use process::{
     CoreLock, LockError, ignore_interrupts, lower_thread_priority, parent_alive, resident_memory, take_stdout,
     wait_for_parent_exit,
 };
 
-/// Bumped on every incompatible change (2: `ServerLoad`; 3: fragmented logical headers).
+/// Bumped on every incompatible change (2: `ServerLoad`; 3: config markers in `Ready`'s body).
 pub const PROTOCOL: u32 = 3;
 
 /// `Markers` bodies are split into frames of at most this size, so player batches aren't held up.

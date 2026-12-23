@@ -188,12 +188,22 @@ public final class CoreSupervisor implements CoreControl {
         }
     }
 
+    private ReadyInfo readyInfo(Frame frame) {
+        ReadyInfo ready = Msg.parse(frame.header(), ReadyInfo.class);
+        try {
+            return ready.withConfigMarkers(frame.body());
+        } catch (IOException e) {
+            log.error("Ignoring the maps' configured marker-sets: " + e.getMessage());
+            return ready;
+        }
+    }
+
     /** IPC reader thread. */
     private void onFrame(Frame frame) {
         switch (frame.type()) {
             case "Welcome", "Incompatible" -> handshake.complete(frame.header());
             case "Ready" -> {
-                ReadyInfo ready = Msg.parse(frame.header(), ReadyInfo.class);
+                ReadyInfo ready = readyInfo(frame);
                 onLifecycle(() -> {
                     boolean reconnect = reconnecting, cycle = forceCycle;
                     reconnecting = forceCycle = false;
