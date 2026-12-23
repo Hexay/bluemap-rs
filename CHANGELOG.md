@@ -3,6 +3,11 @@
 Versions follow `<crate version>`; the plugin and mod jars report `<BlueMap version>+rs.<crate version>`, the
 BlueMap version they replace.
 
+## 0.4.1 — 2026-12-23
+
+- Webapp: low-res terrain far below y=0 or above build height no longer shows walls down (or up) to y=0 where the map
+  has empty columns (void between islands, unbuilt parts of rendered chunks). A regression in 0.4.0's fix.
+
 ## 0.4.0 — 2026-12-09
 
 - **Fabric: Minecraft 26.4 only**, as BlueMap 5.31 (26.1–26.3: stay on 0.3.x). Permissions go through Fabric API's
