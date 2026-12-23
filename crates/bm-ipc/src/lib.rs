@@ -17,8 +17,10 @@
 //! [body_len]    body: raw bytes, may be empty
 //! ```
 //!
-//! Header ≤ [`MAX_HEADER`], body ≤ [`MAX_BODY`]; a peer that receives more treats the stream as corrupt and closes
-//! it. Field names are camelCase. Unknown fields are ignored; an unknown `t` is logged and skipped.
+//! Physical header ≤ [`MAX_HEADER`] and body ≤ [`MAX_BODY`]. Headers up to [`MAX_LOGICAL_HEADER`] are split into
+//! consecutive internal fragments; marker batches are split into continuation frames up to [`MAX_MARKER_BATCH`].
+//! Any other over-limit, malformed or truncated sequence closes the stream. Field names are camelCase. Unknown fields
+//! are ignored; an unknown `t` is logged and skipped.
 //!
 //! # Handshake and lifecycle
 //!
@@ -49,7 +51,7 @@
 //! | `WorldRemoved` | `id` | | |
 //! | `Players` | `players: [PlayerInfo]` | | 1 Hz, complete batch in the shim's `ConcurrentHashMap<UUID,…>` order (= upstream's JSON order) |
 //! | `PlayerJoin` / `PlayerLeave` | `uuid` | | core re-checks `player-render-limit` 1 s later |
-//! | `Markers` | `map, more` | `MarkerGson` JSON of the map's marker sets (UTF-8) | bodies > 1 MiB are split; `more: true` = continued in the next `Markers` frame of the same map |
+//! | `Markers` | `map, more` | `MarkerGson` JSON of the map's marker sets (UTF-8) | bodies > 1 MiB are split; `more: true` = continued in the next `Markers` frame of the same map; assembled batches are bounded by [`MAX_MARKER_BATCH`] |
 //! | `Command` | `id, input, sender: CommandSender` | | `input` without the leading `/`, e.g. `bluemap freeze world`; answered with `CommandOutput`* then `CommandDone` (no `Reply`) |
 //! | `RenderStart` | `id, threads?` | | `RenderManager.start([threads])` |
 //! | `RenderStop` | `id` | | |
@@ -99,15 +101,18 @@ mod frame;
 mod msg;
 mod process;
 
-pub use frame::{Frame, IpcError, MAX_BODY, MAX_HEADER, MarkerAssembler, read_frame, write_frame};
+pub use frame::{
+    Frame, IpcError, MAX_BODY, MAX_HEADER, MAX_LOGICAL_HEADER, MAX_MARKER_BATCH, MarkerAssembler, MarkerPart,
+    read_frame, write_frame,
+};
 pub use msg::*;
 pub use process::{
     CoreLock, LockError, ignore_interrupts, lower_thread_priority, parent_alive, resident_memory, take_stdout,
     wait_for_parent_exit,
 };
 
-/// Bumped on every incompatible change (2: `ServerLoad`).
-pub const PROTOCOL: u32 = 2;
+/// Bumped on every incompatible change (2: `ServerLoad`; 3: fragmented logical headers).
+pub const PROTOCOL: u32 = 3;
 
 /// `Markers` bodies are split into frames of at most this size, so player batches aren't held up.
 pub const MARKER_CHUNK: usize = 1 << 20;

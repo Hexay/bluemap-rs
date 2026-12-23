@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -47,6 +48,43 @@ class FrameCodecTest {
         assertEquals(markers, b.header());
         assertEquals("{\"a\":\"<ü>\"}", new String(b.body(), UTF_8));
         assertNull(FrameCodec.read(in));
+    }
+
+    @Test
+    void oversizedLogicalHeaderRoundTripsAsFragments() throws IOException {
+        JsonObject header = Msg.of("Ready");
+        String payload = "x".repeat(FrameCodec.MAX_HEADER * 2);
+        header.addProperty("payload", payload);
+        byte[] body = new byte[(1 << 20) + 123];
+        Arrays.fill(body, (byte) 'b');
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        FrameCodec.write(out, new Frame(header, body));
+        FrameCodec.write(out, new Frame(Msg.of("Shutdown")));
+
+        ByteArrayInputStream in = new ByteArrayInputStream(out.toByteArray());
+        Frame frame = FrameCodec.read(in);
+        assertEquals(header, frame.header());
+        assertArrayEquals(body, frame.body());
+        assertEquals("Shutdown", FrameCodec.read(in).type());
+        assertNull(FrameCodec.read(in));
+    }
+
+    @Test
+    void truncatedAndMalformedFragmentsAreRejected() throws IOException {
+        JsonObject header = Msg.of("Ready");
+        header.addProperty("payload", "x".repeat(FrameCodec.MAX_HEADER * 2));
+        byte[] wire = FrameCodec.encode(new Frame(header));
+        int firstFrameLength = 4 + ByteBuffer.wrap(wire).getInt();
+        byte[] firstFragment = Arrays.copyOf(wire, firstFrameLength);
+        assertThrows(EOFException.class, () -> FrameCodec.read(new ByteArrayInputStream(firstFragment)));
+
+        JsonObject malformed = Msg.of("__BlueMapFragment");
+        malformed.addProperty("index", 0);
+        malformed.addProperty("count", 99);
+        malformed.addProperty("headerLength", FrameCodec.MAX_HEADER + 1);
+        malformed.addProperty("bodyLength", 0);
+        Frame frame = new Frame(malformed, new byte[FrameCodec.MAX_HEADER]);
+        assertThrows(IOException.class, () -> FrameCodec.read(new ByteArrayInputStream(FrameCodec.encode(frame))));
     }
 
     @Test
