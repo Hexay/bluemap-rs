@@ -157,7 +157,7 @@ impl RegionRender<'_> {
                 if require_light && !info.generated {
                     return Some(TileState::NotGenerated);
                 }
-                if require_light && !info.has_light {
+                if require_light && !info.renderable_light {
                     return Some(TileState::MissingLight);
                 }
                 generated |= info.generated;
@@ -178,9 +178,11 @@ impl RegionRender<'_> {
     /// `None` for an errored chunk (`ERRORED_CHUNK` fails the tile as `ChunkError`).
     fn chunk(&self, cx: i32, cz: i32) -> Option<ChunkInfo> {
         match self.area.slot(cx, cz) {
-            Some(ChunkSlot::Loaded(c)) => {
-                Some(ChunkInfo { generated: c.generated, has_light: c.has_light, inhabited_time: c.inhabited_time })
-            }
+            Some(ChunkSlot::Loaded(c)) => Some(ChunkInfo {
+                generated: c.generated,
+                renderable_light: c.has_light || c.retrogen,
+                inhabited_time: c.inhabited_time,
+            }),
             Some(ChunkSlot::Failed(_)) => None,
             Some(ChunkSlot::Absent) | None => Some(ChunkInfo::default()),
         }
@@ -190,6 +192,6 @@ impl RegionRender<'_> {
 #[derive(Default)]
 struct ChunkInfo {
     generated: bool,
-    has_light: bool,
+    renderable_light: bool,
     inhabited_time: i64,
 }

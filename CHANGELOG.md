@@ -3,6 +3,13 @@
 Versions follow `<crate version>`; the plugin and mod jars report `<BlueMap version>+rs.<crate version>`, the
 BlueMap version they replace.
 
+## Unreleased
+
+- Worlds upgraded to Minecraft 26.4: chunks the server has only half-upgraded are rendered instead of having their
+  tiles deleted, so no more black rings around visited places (BlueMap#932). No Chunky run needed. On Paper such
+  chunks have no torch light until they are fully loaded once. Holes already in a map need one forced render
+  (`/bluemap force-update <map>`, or `-f` on the CLI) (docs/15 §6).
+
 ## 0.4.1 — 2026-12-23
 
 - Webapp: low-res terrain far below y=0 or above build height no longer shows walls down (or up) to y=0 where the map

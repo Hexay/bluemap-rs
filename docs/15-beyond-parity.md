@@ -153,3 +153,28 @@ Upstream's release notes ask for two hand edits that fail silently when skipped.
 - **Moved update keys** (`crates/bm-config/src/moved_keys.rs`): 5.21 moved `update-cooldown` and
   `full-update-interval` from `plugin.conf` to `core.conf`. A `plugin.conf` value is used while `core.conf` lacks the
   key, and each leftover key is warned about (`BlueMapConfig::warnings`).
+
+## 6. Half-upgraded chunks after moving a world to 26.4 (BlueMap#932)
+
+26.4 fully upgrades the chunks it loads and saves their old neighbours as retrogen-pending. BlueMap counts those as
+unlit and deletes every tile touching one, which leaves black rings around each visited place ("works as intended";
+its cure is Chunky's `world` pattern with `force-load-existing-chunks: true`). We render them
+(`crates/bm-world/src/chunk/modern.rs` has the format). Only chunks whose `retrogen.target_status` is `full` count:
+unfinished ones stay unrendered.
+
+- **Biomes** come from `noise_biomes`; `biomes` is a `plains` placeholder.
+- **Light**: vanilla keeps it (`isLightOn: 1`) and it is used as is. Paper strips it, so sky light is estimated as
+  15 minus the depth below `MOTION_BLOCKING_NO_LEAVES`. Plain open sky would defeat cave removal (12.47 MB instead of
+  4.65 MB below). Block light (torches) is missing on Paper until the chunk is fully loaded once.
+- Tiles deleted earlier, by BlueMap or an older bluemap-rs, only return on a forced render: their chunks' timestamps
+  no longer change.
+
+**Checked** on `vanilla` (26.3, 81 hires tiles) after a 26.4 server force-loaded 4×4 chunks, over Java's webroot:
+
+| Server | Tiles before the fix | Tiles now | Size (original 4.59 MB) | Faces identical to the 26.3 render |
+|---|---|---|---|---|
+| Vanilla 26.4 | 25 | 81 | 4.66 MB | 99.96%; rest is water tint from 26.4's new biome borders |
+| Paper 26.4-53 | 9 | 81 | 4.65 MB | 99.31%; none missing, 2818 extra |
+
+To repeat: copy the fixture world, delete its `chunk_tickets.dat` files (saved force-loads would upgrade everything),
+then `tools/resave_world.py <world> --area=-32,-32,31,31 --mc 26.4`.

@@ -30,8 +30,10 @@ pub struct Chunk {
     pub data_version: i32,
     /// Status isn't `empty`.
     pub generated: bool,
-    /// Status is `full`; otherwise light reads as open sky (BlueMap renders these as `MISSING_LIGHT` tiles).
+    /// Stored light is complete; otherwise light reads as open sky (BlueMap renders these as `MISSING_LIGHT` tiles).
     pub has_light: bool,
+    /// A complete chunk waiting for 26.4 to finish upgrading it, rendered even without light: see `modern`.
+    pub retrogen: bool,
     pub inhabited_time: i64,
     /// Section y of `sections[0]`.
     min_section: i32,
@@ -42,6 +44,8 @@ pub struct Chunk {
     legacy_biomes: Option<LegacyBiomes>,
     /// Light returned where nothing is stored: 15 with sky light, else 0.
     sky_default: u8,
+    /// Retrogen chunks without light: `MOTION_BLOCKING_NO_LEAVES`, to estimate sky light from.
+    unlit_surface: Option<Box<[i16; 256]>>,
     world_surface: Option<Box<[i16; 256]>>,
     ocean_floor: Option<Box<[i16; 256]>>,
     pub block_entities: Vec<BlockEntity>,
@@ -110,7 +114,7 @@ impl Chunk {
     /// `(sky, block)` light, with BlueMap's fallbacks: open sky without light data, dark below the lowest section.
     pub fn light(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
         if !self.has_light {
-            return (self.sky_default, 0);
+            return (self.unlit_sky(x, y, z), 0);
         }
         match self.section(y) {
             Ok(s) if s.block_light.is_none() && s.sky_light.is_none() => (0, 0),
@@ -122,6 +126,13 @@ impl Chunk {
             Err(below) if below < 0 => (0, 0),
             Err(_) => (self.sky_default, 0),
         }
+    }
+
+    /// Sky light of a chunk without light data: open sky as BlueMap, or for retrogen chunks one level less per block
+    /// below the surface: what water does in game, and dark enough in caves for cave removal to work.
+    fn unlit_sky(&self, x: i32, y: i32, z: i32) -> u8 {
+        let depth = self.unlit_surface.as_ref().map_or(0, |h| (h[column_index(x, z)] as i32 - y).clamp(0, 15));
+        self.sky_default.saturating_sub(depth as u8)
     }
 
     /// [`Chunk::block`] and [`Chunk::light`] (as `[sky, block]`) of column `x, z` for every y in `y0..=y1`,
@@ -145,7 +156,11 @@ impl Chunk {
                 Err(_) => states.extend(std::iter::repeat_n(StateId::AIR, n)),
             }
             let uniform = match section {
-                _ if !self.has_light => Some([self.sky_default, 0]),
+                _ if !self.has_light => {
+                    light.extend((y..=end).map(|y| [self.unlit_sky(x, y, z), 0]));
+                    y = end + 1;
+                    continue;
+                }
                 Ok(s) => Light::uniform(&s.sky_light).zip(Light::uniform(&s.block_light)).map(|(s, b)| [s, b]),
                 Err(below) if below < 0 => Some([0, 0]),
                 Err(_) => Some([self.sky_default, 0]),
